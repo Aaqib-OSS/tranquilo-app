@@ -249,6 +249,27 @@ export const ptBR: Dictionary = {
   "newsletter.success":
     "Você está na lista. Fique de olho na nossa próxima mensagem.",
 
+  "account.open": "Conta",
+  "account.close": "Fechar",
+  "account.signIn.title": "Guarde o que você salvou",
+  "account.signIn.body":
+    "Entre para manter suas obras salvas em todos os seus aparelhos. Enviamos um link por e-mail — sem senha.",
+  "account.signIn.submit": "Enviar link",
+  "account.signIn.sending": "Enviando…",
+  "account.signIn.sent":
+    "Confira seu e-mail para o link de acesso. Ele funciona uma vez, por 15 minutos.",
+  "account.signIn.limited":
+    "Muitos e-mails de acesso agora. Tente novamente mais tarde.",
+  "account.signedIn.title": "Sua conta",
+  "account.signedIn.as": "Conectado como {email}.",
+  "account.signOut": "Sair",
+  "account.toast.signedIn": "Você entrou",
+  "account.toast.signedOut": "Você saiu",
+  "account.toast.linkExpired": "Esse link de acesso expirou ou já foi usado",
+  "account.toast.full": "Seus salvos estão cheios",
+  "account.toast.saveFailed":
+    "Não foi possível atualizar seus salvos — tente novamente",
+
   "topbar.shareBanner.text":
     "Tranquilo é de código aberto e mantido por voluntários.",
   "topbar.shareBanner.newsletter": "Receber a newsletter",

@@ -4,8 +4,11 @@
 // imports below are side-effect-only; app.ts never constructs them,
 // it looks them up via document.getElementById() once they've upgraded.
 
+import { type AccountCollection, signInSaves } from "./app/AccountCollection";
 import { Analytics } from "./app/Analytics";
 import { ArtworkViewTracker } from "./app/ArtworkViewTracker";
+import { currentUser, signOut, verifySignIn } from "./app/accountAuth";
+import { accountsEnabled } from "./app/accountsFlag";
 import { wireAiDisclosureToggle } from "./app/aiDisclosureToggle";
 import { CatalogueCache } from "./app/CatalogueCache";
 import { COLLECTION_SOURCES, CollectionStore } from "./app/CollectionStore";
@@ -19,6 +22,7 @@ import { ScrollTelemetry } from "./app/ScrollTelemetry";
 import { SearchController } from "./app/SearchController";
 import { ShareService } from "./app/ShareService";
 import { SlugCodec } from "./app/SlugCodec";
+import { signInToken } from "./app/signInToken";
 import {
   isAggregatorSource,
   sourceLinkLabel,
@@ -33,7 +37,7 @@ import { TRANQUILO_CONFIG } from "./data/config.generated";
 import { renderErrorState } from "./errorState";
 import { buildEmptyCollectionSlide, buildIntroSlide } from "./feed/introSlides";
 import { createRecycleWindow } from "./feed/recycleWindow";
-import { createSlideBuilder } from "./feed/slideBuilder";
+import { createSlideBuilder, refreshCollectButtons } from "./feed/slideBuilder";
 import {
   applyDocumentLocale,
   currentLocale,
@@ -62,6 +66,10 @@ import type { Storyline, StorylineIndexEntry } from "./types/Storyline";
 
 import "./components/TranquiloSupportStrip";
 import "./components/TranquiloNewsletterModal";
+import {
+  onAccountSignOut,
+  setAccountUser,
+} from "./components/TranquiloAccountModal";
 import type { TranquiloTopbar } from "./components/TranquiloTopbar";
 import "./components/TranquiloTopbar";
 import type { TranquiloMusicToggle } from "./components/TranquiloMusicToggle";
@@ -871,28 +879,68 @@ class TranquiloApp {
       },
     );
 
+    // The browser's own saves, or the account's while signed in.
+    let savedStore: CollectionStore | AccountCollection = collectionStore;
+
     function collectionKeyFor(item: any) {
-      return collectionStore.keyFor(item);
+      return savedStore.keyFor(item);
     }
 
     function getCollection() {
-      return collectionStore.getAll();
+      return savedStore.getAll();
     }
 
     function isCollected(item: any) {
-      return collectionStore.isCollected(item);
+      return savedStore.isCollected(item);
     }
 
     function collectionCount() {
-      return collectionStore.count();
+      return savedStore.count();
     }
 
     function toggleCollect(item: any) {
-      const nowCollected = collectionStore.toggle(item);
+      const nowCollected = savedStore.toggle(item);
       if (nowCollected) {
-        upsellToastEl.maybeShow(collectionStore.count());
+        upsellToastEl.maybeShow(savedStore.count());
       }
       return nowCollected;
+    }
+
+    function redrawSaves() {
+      updateCollectionToggle();
+      refreshCollectButtons(feedEl);
+      if (filterState.getCollectionFilter()) feedEl.render();
+    }
+
+    async function startAccount() {
+      onAccountSignOut(async () => {
+        await signOut();
+        savedStore = collectionStore;
+        setAccountUser(null);
+        showToast(t("account.toast.signedOut"));
+        redrawSaves();
+      });
+      let email: string | null;
+      if (signInToken) {
+        email = await verifySignIn(signInToken);
+        showToast(
+          t(email ? "account.toast.signedIn" : "account.toast.linkExpired"),
+        );
+      } else {
+        email = await currentUser();
+      }
+      if (!email) return;
+      setAccountUser(email);
+      const saves = await signInSaves(collectionStore, (why) => {
+        showToast(
+          t(why === "full" ? "account.toast.full" : "account.toast.saveFailed"),
+        );
+        redrawSaves();
+      });
+      if (saves) {
+        savedStore = saves;
+        redrawSaves();
+      }
     }
 
     function migrateCollectionKeys() {
@@ -1287,6 +1335,7 @@ class TranquiloApp {
     // historical /index.html#{slug} form) is honoured by ordering
     // rather than by scrolling.
     migrateCollectionKeys();
+    if (accountsEnabled()) startAccount();
 
     const initialSlug = slugFromLocation();
     // Captured separately from pendingDeepLinkSlug itself: feedEl.render()

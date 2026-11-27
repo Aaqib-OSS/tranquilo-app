@@ -290,6 +290,29 @@ export const en = {
   "newsletter.subscribe": "Subscribe",
   "newsletter.success": "You're on the list — look out for our next note.",
 
+  // The account dialog (TranquiloAccountModal.ts) and its toasts; the
+  // email field uses the form.* keys above.
+  "account.open": "Account",
+  "account.close": "Close",
+  "account.signIn.title": "Keep your saves",
+  "account.signIn.body":
+    "Sign in to keep your saved art across devices. We'll email you a link — no password.",
+  "account.signIn.submit": "Email me a link",
+  "account.signIn.sending": "Sending…",
+  "account.signIn.sent":
+    "Check your email for a sign-in link. It works once, for 15 minutes.",
+  "account.signIn.limited":
+    "Too many sign-in emails just now. Please try again later.",
+  "account.signedIn.title": "Your account",
+  "account.signedIn.as": "Signed in as {email}.",
+  "account.signOut": "Sign out",
+  "account.toast.signedIn": "You're signed in",
+  "account.toast.signedOut": "Signed out",
+  "account.toast.linkExpired":
+    "That sign-in link has expired or was already used",
+  "account.toast.full": "Your saves are full",
+  "account.toast.saveFailed": "Couldn't update your saves — please try again",
+
   // <tranquilo-topbar>
   "topbar.shareBanner.text": "Tranquilo is open source and volunteer-run.",
   "topbar.shareBanner.newsletter": "Get newsletter",

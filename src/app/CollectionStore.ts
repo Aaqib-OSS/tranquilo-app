@@ -100,6 +100,10 @@ export class CollectionStore {
     return nowCollected;
   }
 
+  replaceAll(entries: string[]): void {
+    localStorage.setItem(this.storageKey, JSON.stringify(entries));
+  }
+
   // Rewrites bare ids to source:native_id, using the catalogue to supply
   // the source. An unresolvable entry is left exactly as it was, still
   // readable by the dual-format checks above. Asynchronous, since
