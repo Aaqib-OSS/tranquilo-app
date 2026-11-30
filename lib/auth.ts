@@ -5,9 +5,9 @@
 // the same statement that marks the link used, so a link signs in once.
 
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { clientIp } from "./client-ip.ts";
 import { TRANQUILO_CONFIG } from "./config.generated.ts";
 import type { QuerySql } from "./img-store.ts";
-import { clientIp } from "./img-visitor-rate-limit.ts";
 import { ACQUIRE_SQL } from "./items-rate-limit.ts";
 import { visitorKey } from "./visitor-hash.ts";
 
