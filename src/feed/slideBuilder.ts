@@ -32,6 +32,16 @@ import type { SetOfWorkIndexEntry } from "../types/SetOfWork";
 import type { StorylineIndexEntry } from "../types/Storyline";
 import { sameCuratedItem } from "./curatedEntries";
 
+// Each save button's redraw, so a change of saves store (signing in or
+// out) can update slides already on screen.
+const collectRefreshers = new WeakMap<Element, () => void>();
+
+export function refreshCollectButtons(root: ParentNode): void {
+  for (const btn of root.querySelectorAll(".btn-collect")) {
+    collectRefreshers.get(btn)?.();
+  }
+}
+
 // document.startViewTransition() isn't in this TS version's DOM lib yet
 // (Chromium-only browser API) -- a minimal local shape rather than `any`,
 // scoped to just the members this module actually calls.
@@ -569,6 +579,7 @@ ${setOfWork ? `<button class="set-of-works-chip" type="button">${SET_OF_WORKS_SV
       );
     }
     refreshCollectBtn();
+    collectRefreshers.set(collectBtn, refreshCollectBtn);
     collectBtn.addEventListener("click", () => {
       host.toggleCollect(item);
       refreshCollectBtn();

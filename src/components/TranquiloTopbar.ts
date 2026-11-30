@@ -18,6 +18,7 @@
 // build output filenames, so a string literal in a template can't resolve
 // once bundled. This gives the real, current URL either way.
 import tranquiloFlowerVioletUrl from "../../assets/tranquilo-flower-violet.svg";
+import { accountsEnabled } from "../app/accountsFlag";
 import type { ArtistProfile } from "../data/artist-profiles";
 import {
   currentLocale,
@@ -71,7 +72,7 @@ const topbarMarkup = () => `
     </button>
     <button class="music-toggle" id="musicToggle" type="button" aria-pressed="false" aria-label="${h(t("topbar.music"))}" title="${h(t("topbar.music"))}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
-    </button>${languageToggleMarkup()}
+    </button>${accountToggleMarkup()}${languageToggleMarkup()}
   </div>
 </div>
 <nav class="chips" id="chips"></nav>
@@ -84,6 +85,17 @@ const topbarMarkup = () => `
 </div>
 <div class="filter-banner-card" id="filterBannerCard" style="display:none;"></div>
 `;
+
+// Opens TranquiloAccountModal.ts through its delegated [data-open-account]
+// listener; absent while accounts are switched off (see accountsFlag.ts).
+function accountToggleMarkup(): string {
+  if (!accountsEnabled()) return "";
+  const name = h(t("account.open"));
+  return `
+    <button class="account-toggle" id="accountToggle" type="button" data-open-account aria-label="${name}" title="${name}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+    </button>`;
+}
 
 // The language switcher's globe closes the icon group. Icon-only, like its
 // neighbours, so a longer translation can't push the top bar onto another
