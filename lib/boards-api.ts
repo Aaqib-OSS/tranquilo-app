@@ -28,15 +28,15 @@ import { TRANQUILO_CONFIG } from "./config.generated.ts";
 import { getSql } from "./db.ts";
 import { reportError } from "./sentry.ts";
 
-const METHODS: Record<string, string> = {
-  list: "GET",
-  create: "POST",
-  rename: "POST",
-  delete: "POST",
-  add: "POST",
-  remove: "POST",
-  import: "POST",
-};
+const METHODS = new Map<string, string>([
+  ["list", "GET"],
+  ["create", "POST"],
+  ["rename", "POST"],
+  ["delete", "POST"],
+  ["add", "POST"],
+  ["remove", "POST"],
+  ["import", "POST"],
+]);
 
 const NEEDS_BOARD = new Set(["rename", "delete", "add", "remove"]);
 
@@ -64,7 +64,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!authEnabled()) return reply(res, 404, { error: "Not found" });
 
   const action = String(req.query?.action ?? "");
-  const method = METHODS[action];
+  const method = METHODS.get(action);
   if (!method) return reply(res, 400, { error: "Unknown action" });
   if (req.method !== method) {
     res.setHeader("Allow", method);

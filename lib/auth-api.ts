@@ -32,12 +32,12 @@ import { getSql } from "./db.ts";
 import { isValidEmail } from "./is-valid-email.ts";
 import { reportError, reportProblem } from "./sentry.ts";
 
-const METHODS: Record<string, string> = {
-  "request-link": "POST",
-  verify: "POST",
-  logout: "POST",
-  session: "GET",
-};
+const METHODS = new Map<string, string>([
+  ["request-link", "POST"],
+  ["verify", "POST"],
+  ["logout", "POST"],
+  ["session", "GET"],
+]);
 
 function fail(res: VercelResponse, status: number, error: string) {
   res.statusCode = status;
@@ -49,7 +49,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!authEnabled()) return fail(res, 404, "Not found");
 
   const action = String(req.query?.action ?? "");
-  const method = METHODS[action];
+  const method = METHODS.get(action);
   if (!method) return fail(res, 400, "Unknown action");
   if (req.method !== method) {
     res.setHeader("Allow", method);

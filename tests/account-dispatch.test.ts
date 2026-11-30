@@ -45,14 +45,14 @@ describe("account endpoints", () => {
     expect(calls).toEqual([area]);
   });
 
-  it("answers 404 for any other area", async () => {
-    calls.length = 0;
-    const reply = res();
-    await handler(
-      { query: { area: "admin" } } as unknown as VercelRequest,
-      reply,
-    );
-    expect(reply.statusCode).toBe(404);
-    expect(calls).toEqual([]);
-  });
+  it.each(["admin", "constructor", "toString", "__proto__", "hasOwnProperty"])(
+    "answers 404 for area %s",
+    async (area) => {
+      calls.length = 0;
+      const reply = res();
+      await handler({ query: { area } } as unknown as VercelRequest, reply);
+      expect(reply.statusCode).toBe(404);
+      expect(calls).toEqual([]);
+    },
+  );
 });

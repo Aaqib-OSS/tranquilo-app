@@ -138,6 +138,7 @@ describe("/api/boards", () => {
 
   it("rejects an unknown action and a wrong method", async () => {
     expect((await call("GET", "explode")).statusCode).toBe(400);
+    expect((await call("GET", "constructor")).statusCode).toBe(400);
     expect((await call("POST", "list")).statusCode).toBe(405);
     expect((await call("GET", "add")).statusCode).toBe(405);
   });

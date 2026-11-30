@@ -129,6 +129,7 @@ describe("/api/auth", () => {
 
   it("rejects an unknown action and a wrong method", async () => {
     expect((await call("POST", "explode")).statusCode).toBe(400);
+    expect((await call("POST", "constructor")).statusCode).toBe(400);
     expect((await call("GET", "request-link")).statusCode).toBe(405);
     expect((await call("POST", "session")).statusCode).toBe(405);
   });
