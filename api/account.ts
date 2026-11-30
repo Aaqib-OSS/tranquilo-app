@@ -6,21 +6,15 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import authHandler from "../lib/auth-api.ts";
 import boardsHandler from "../lib/boards-api.ts";
 
-const AREAS = new Map<
-  string,
-  (req: VercelRequest, res: VercelResponse) => Promise<void>
->([
-  ["auth", authHandler],
-  ["boards", boardsHandler],
-]);
-
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const area = AREAS.get(String(req.query?.area ?? ""));
-  if (!area) {
-    res.setHeader("Cache-Control", "no-store");
-    res.statusCode = 404;
-    res.json({ error: "Not found" });
-    return;
+  switch (req.query?.area) {
+    case "auth":
+      return authHandler(req, res);
+    case "boards":
+      return boardsHandler(req, res);
+    default:
+      res.setHeader("Cache-Control", "no-store");
+      res.statusCode = 404;
+      res.json({ error: "Not found" });
   }
-  await area(req, res);
 }
