@@ -37,6 +37,7 @@ import {
   itemsRateLimitOrRespond,
 } from "../lib/items-rate-limit.ts";
 import { LIVE_ITEMS_PREDICATE } from "../lib/items-sql.ts";
+import { licenseUrl } from "../lib/license-urls.ts";
 import { getMusicBuckets } from "../lib/music.ts";
 import { handlePrintQuote } from "../lib/print-quote-api.ts";
 import { printRegionFromHeaders } from "../lib/print-region.ts";
@@ -298,6 +299,7 @@ function serializeKeyedExtras(row: ItemRow) {
     rules_version: row.rules_version,
     external_ids: servedExternalIds(row.external_ids),
     source_meta: servedSourceMeta(row.source_meta),
+    license_url: licenseUrl(row.license),
   };
 }
 
@@ -894,7 +896,7 @@ function buildQuery(params: QueryParams): BuiltQuery {
   }
 
   const limit = Math.min(
-    parseInt(scalar(params.limit) ?? "", 10) || DEFAULT_LIMIT,
+    Math.max(1, parseInt(scalar(params.limit) ?? "", 10) || DEFAULT_LIMIT),
     MAX_LIMIT,
   );
   const cursor = scalar(params.cursor);

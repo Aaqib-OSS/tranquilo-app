@@ -1010,6 +1010,14 @@ components:
                     date_start: { type: integer }
                     date_end: { type: integer }
                     dimensions: { type: string }
+                license_url:
+                  type: string
+                  format: uri
+                  nullable: true
+                  description: >-
+                    Where the item's `license` is published, for the credit
+                    line. Null when the licence has no single published text
+                    (for example a CC BY stored without a version).
     KeyedItemLookupResult:
       type: object
       properties:

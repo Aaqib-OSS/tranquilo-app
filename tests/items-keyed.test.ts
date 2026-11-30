@@ -201,8 +201,17 @@ describe("keyed audience: shape", () => {
         date_end: 1700,
         dimensions: "47 x 34 cm",
       },
+      license_url: "https://creativecommons.org/publicdomain/zero/1.0/",
     });
     expect(items[0].title).toBe("Harbour");
+  });
+
+  it("serves a null licence link when the licence has no single text", async () => {
+    state.itemRows = [{ ...ROW, license: "cc-by" }];
+    const res = await call(keyed, bearer);
+    const { items } = res.body as { items: Record<string, unknown>[] };
+    expect(items[0].keyed).toMatchObject({ license_url: null });
+    expect(items[0].license).toBe("cc-by");
   });
 
   it("serves only the allowed keys of the captured objects", async () => {
