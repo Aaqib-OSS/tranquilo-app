@@ -16,12 +16,14 @@ import {
   signInUrl,
   startSession,
 } from "../lib/auth.ts";
+import { TRANQUILO_CONFIG } from "../lib/config.generated.ts";
 import { makeSql } from "./helpers/pg.ts";
 
 const FILES = [
   "035_visitor_rate_state.sql",
   "065_visitor_spent.sql",
   "067_user_accounts.sql",
+  "069_account_invites.sql",
 ];
 const SECRET = "test-secret";
 
@@ -32,8 +34,11 @@ type Sql = {
 
 let sql: Sql;
 
+const auth = TRANQUILO_CONFIG.auth as { invite_only: boolean };
+
 beforeEach(async () => {
   sql = await makeSql(FILES);
+  auth.invite_only = false;
 });
 
 afterEach(async () => {

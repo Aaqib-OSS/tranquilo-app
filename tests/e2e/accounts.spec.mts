@@ -231,3 +231,22 @@ test("Accounts: signing out returns to the browser's own saves", async ({
   await expect(page.locator("#collectionCount")).toHaveText("");
   expect(api.requests.map((r) => r.action)).toContain("auth:logout");
 });
+
+test("Accounts: an invite link shows the account button and remembers it", async ({
+  page,
+}) => {
+  await fakeAccountApi(page);
+  await gotoFeed(page, "?accounts=1");
+  await expect(page.locator("#accountToggle")).toBeVisible();
+  await page.goto("/index.html");
+  await expect(page.locator("#accountToggle")).toBeVisible();
+});
+
+test("Accounts: a sign-in link works in a browser that never saw an invite", async ({
+  page,
+}) => {
+  await fakeAccountApi(page);
+  await gotoFeed(page, `?signin=${GOOD_TOKEN}`);
+  await expect(page.locator("#accountToggle")).toHaveClass(/active/);
+  expect(page.url()).not.toContain("signin");
+});

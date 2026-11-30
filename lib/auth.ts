@@ -34,6 +34,7 @@ interface AuthResponse {
 function authConfig() {
   return TRANQUILO_CONFIG.auth as {
     enabled: boolean;
+    invite_only: boolean;
     site_origin: string;
     link_ttl_minutes: number;
     session_ttl_days: number;
@@ -42,6 +43,22 @@ function authConfig() {
 
 export function authEnabled(): boolean {
   return authConfig().enabled === true;
+}
+
+export function inviteOnly(): boolean {
+  return authConfig().invite_only === true;
+}
+
+export async function canSignIn(
+  sql: QuerySql,
+  email: string,
+): Promise<boolean> {
+  if (!inviteOnly()) return true;
+  const rows = await sql.query(
+    "SELECT 1 FROM account_invites WHERE email = $1",
+    [email],
+  );
+  return rows.length > 0;
 }
 
 export function siteOrigin(): string {
@@ -116,8 +133,9 @@ export async function resolveSession(
   if (!token) return null;
   const rows = (await sql.query(
     "SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id " +
-      "WHERE s.token_hash = $1 AND s.expires_at > now()",
-    [hashToken(token)],
+      "WHERE s.token_hash = $1 AND s.expires_at > now() " +
+      "AND (NOT $2 OR EXISTS (SELECT 1 FROM account_invites i WHERE i.email = u.email))",
+    [hashToken(token), inviteOnly()],
   )) as { id: string | number; email: string }[];
   if (!rows.length) return null;
   return { userId: Number(rows[0].id), email: rows[0].email };

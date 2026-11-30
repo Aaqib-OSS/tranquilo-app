@@ -121,6 +121,12 @@ refill_per_sec = 20
 # /api/auth answers 404. Sign-in links always point at site_origin, never at
 # the request's Host header; AUTH_SITE_ORIGIN overrides it for previews.
 enabled = false
+# Only addresses in account_invites (sql/069) get a sign-in email; others
+# get the same answer and no email. Off once accounts open to everyone.
+invite_only = true
+# Shows the account button to every visitor. While false, it appears only
+# in a browser that opened /?accounts=1 or a sign-in link.
+public_ui = false
 site_origin = "https://tranquilo.art"
 link_ttl_minutes = 15
 session_ttl_days = 30

@@ -23,14 +23,20 @@ const FILES = [
   "035_visitor_rate_state.sql",
   "065_visitor_spent.sql",
   "067_user_accounts.sql",
+  "069_account_invites.sql",
 ];
 
-const auth = TRANQUILO_CONFIG.auth as { enabled: boolean; site_origin: string };
+const auth = TRANQUILO_CONFIG.auth as {
+  enabled: boolean;
+  invite_only: boolean;
+  site_origin: string;
+};
 let sentEmails: { to: string[]; text: string; html?: string }[];
 
 beforeEach(async () => {
   db.sql = await makeSql(FILES);
   auth.enabled = true;
+  auth.invite_only = false;
   sentEmails = [];
   vi.stubEnv("RESEND_API_KEY", "re_test");
   vi.stubEnv("ITEMS_CURSOR_SECRET", "test-secret");
@@ -219,5 +225,38 @@ describe("/api/auth", () => {
       email: "mel@example.org",
     });
     expect(reply.statusCode).toBe(502);
+  });
+
+  describe("while invite-only", () => {
+    beforeEach(async () => {
+      auth.invite_only = true;
+      await db.sql.query(
+        "INSERT INTO account_invites (email) VALUES ('mel@example.org')",
+      );
+    });
+
+    it("emails an invited address whatever its case", async () => {
+      await call("POST", "request-link", { email: "Mel@Example.org" });
+      expect(sentEmails).toHaveLength(1);
+    });
+
+    it("answers an uninvited address the same but sends nothing", async () => {
+      const invited = await call("POST", "request-link", {
+        email: "mel@example.org",
+      });
+      const uninvited = await call("POST", "request-link", {
+        email: "stranger@example.org",
+      });
+      expect(uninvited.statusCode).toBe(invited.statusCode);
+      expect(uninvited.body).toEqual(invited.body);
+      expect(sentEmails.map((m) => m.to)).toEqual([["mel@example.org"]]);
+    });
+
+    it("ends the sessions of an address whose invite is removed", async () => {
+      const cookie = await signIn();
+      await db.sql.query("DELETE FROM account_invites");
+      const session = await call("GET", "session", {}, { cookie });
+      expect(session.body).toEqual({ user: null });
+    });
   });
 });

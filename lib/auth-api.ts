@@ -6,7 +6,8 @@
 //
 // The emailed link opens the site, which posts the token here. A link that
 // worked on GET would be spent by mail scanners that open every link.
-// Answers 404 while [auth].enabled is false. See lib/auth.ts.
+// Answers 404 while [auth].enabled is false; while [auth].invite_only is
+// on, only addresses in account_invites are emailed. See lib/auth.ts.
 //
 // Required env vars: DATABASE_URL, RESEND_API_KEY, ITEMS_CURSOR_SECRET.
 
@@ -14,6 +15,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   authBudgetOrRespond,
   authEnabled,
+  canSignIn,
   clearedSessionCookie,
   consumeLoginLink,
   createLoginLink,
@@ -97,6 +99,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return fail(res, 503, "Sign-in is unavailable");
     }
     if (await authBudgetOrRespond(sql, req, email, res)) return;
+    // Same answer as a sent link, so the form never reveals who is invited.
+    if (!(await canSignIn(sql, email))) {
+      res.statusCode = 200;
+      res.json({ ok: true });
+      return;
+    }
 
     const token = await createLoginLink(sql, email);
     if (!(await sendSignInEmail(apiKey, email, signInUrl(token)))) {

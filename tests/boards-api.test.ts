@@ -31,10 +31,14 @@ const FILES = [
   "018_items_vocab.sql",
   "031_items_delisted_state.sql",
   "067_user_accounts.sql",
+  "069_account_invites.sql",
   "068_boards.sql",
 ];
 
-const auth = TRANQUILO_CONFIG.auth as { enabled: boolean };
+const auth = TRANQUILO_CONFIG.auth as {
+  enabled: boolean;
+  invite_only: boolean;
+};
 const boardsConfig = TRANQUILO_CONFIG.boards as {
   max_items_per_board: number;
 };
@@ -61,6 +65,7 @@ async function signedInCookie(email: string): Promise<string> {
 beforeEach(async () => {
   db.sql = await makeSql(FILES);
   auth.enabled = true;
+  auth.invite_only = false;
   boardsConfig.max_items_per_board = DEFAULT_MAX;
   for (const n of [1, 2, 3]) {
     await db.sql.query(

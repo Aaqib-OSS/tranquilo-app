@@ -24,6 +24,7 @@ const FILES = [
   "018_items_vocab.sql",
   "031_items_delisted_state.sql",
   "067_user_accounts.sql",
+  "069_account_invites.sql",
   "068_boards.sql",
 ];
 
