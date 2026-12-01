@@ -376,6 +376,20 @@ export async function fetchOriginOnce(
   );
 }
 
+// Our own stored copy: its host comes from our config (IMG_CDN_BASE_URL),
+// not from ingested data, so it is checked against that instead of a
+// source's allowlist. Redirects are still refused (no "cdn" source is
+// allowlisted), and the DNS, size and type guards all apply.
+export async function fetchStoredCopy(
+  url: string,
+  cdnBaseUrl: string,
+): Promise<{ buf: Buffer; contentType: string }> {
+  const target = new URL(url);
+  if (target.protocol !== "https:" || target.host !== new URL(cdnBaseUrl).host)
+    throw redirectRefused("disallowed host");
+  return fetchFollowingRedirectsUnchecked(url, "cdn");
+}
+
 export async function fetchFollowingRedirectsUnchecked(
   url: string,
   source: string,

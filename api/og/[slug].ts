@@ -15,6 +15,10 @@ import {
   categoryFromPageSlug,
 } from "../../lib/category-pages.ts";
 import { getSql } from "../../lib/db.ts";
+import {
+  fetchOriginOnce,
+  fetchStoredCopy,
+} from "../../lib/img-origin-fetch.ts";
 import { configFromEnv, resolveHit } from "../../lib/img-store.ts";
 import { rateLimitOrRespond } from "../../lib/img-visitor-rate-limit.ts";
 import { LIVE_ITEMS_AND } from "../../lib/items-sql.ts";
@@ -27,7 +31,6 @@ import {
   parseShelfSlug,
 } from "../../lib/shelves.ts";
 import * as sourceHealth from "../../lib/source-health.ts";
-import { imageFetchHeaders } from "../../lib/source-identity.ts";
 // "s-{id}" slugs render a storyline card instead of an artwork card.
 import { getStoryline, parseStorylineSlug } from "../../lib/storylines.ts";
 
@@ -169,43 +172,39 @@ const SATORI_IMAGE_TYPES = new Set([
   "image/svg+xml",
 ]);
 
-async function fetchImageDataUri(url: string, source: string) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => {
-    controller.abort();
-  }, 8000);
-  try {
-    // Unheaded requests get a 403 from Cloudflare on real Europeana
-    // thumbnail URLs; imageFetchHeaders() fixes that.
-    const r = await fetch(url, {
-      signal: controller.signal,
-      headers: imageFetchHeaders(source),
-    });
-    if (!r.ok) throw new Error(`image fetch failed with status ${r.status}`);
-    const buf = await r.arrayBuffer();
-    const contentType = (r.headers.get("content-type") || "image/jpeg")
-      .split(";")[0]
-      .trim()
-      .toLowerCase();
-    if (!SATORI_IMAGE_TYPES.has(contentType)) {
-      const { default: sharp } = await import("sharp");
-      const jpeg = await sharp(Buffer.from(buf), {
-        limitInputPixels: MAX_CONVERT_PIXELS,
-      })
-        .rotate()
-        .resize(CARD_IMAGE_BOX.width, CARD_IMAGE_BOX.height, {
-          fit: "inside",
-          withoutEnlargement: true,
-        })
-        .flatten({ background: "#ffffff" })
-        .jpeg({ quality: 85 })
-        .toBuffer();
-      return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
-    }
-    return `data:${contentType};base64,${Buffer.from(buf).toString("base64")}`;
-  } finally {
-    clearTimeout(timeout);
+async function toCardDataUri({
+  buf,
+  contentType,
+}: {
+  buf: Buffer;
+  contentType: string;
+}): Promise<string> {
+  if (SATORI_IMAGE_TYPES.has(contentType)) {
+    return `data:${contentType};base64,${buf.toString("base64")}`;
   }
+  const { default: sharp } = await import("sharp");
+  const jpeg = await sharp(buf, { limitInputPixels: MAX_CONVERT_PIXELS })
+    .rotate()
+    .resize(CARD_IMAGE_BOX.width, CARD_IMAGE_BOX.height, {
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .flatten({ background: "#ffffff" })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+  return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+}
+
+// Goes through the image proxy's guarded fetch: allowlisted https hosts
+// only, redirects re-checked hop by hop, private addresses refused, size
+// capped, and the type read from the bytes (so no HTML or SVG). item.img
+// comes from ingested data, so it gets the same distrust as in the proxy.
+async function fetchImageDataUri(url: string, source: string) {
+  return toCardDataUri(await fetchOriginOnce(url, source, "display"));
+}
+
+async function fetchStoredImageDataUri(url: string, cdnBaseUrl: string) {
+  return toCardDataUri(await fetchStoredCopy(url, cdnBaseUrl));
 }
 
 // Prefers our own stored copy of the display tier: it is already ours to
@@ -223,7 +222,8 @@ async function cardImageDataUri(
         [`${row.source}:${row.native_id}:display`],
       )) as { object_key: string }[];
       const hit = resolveHit(entries[0], { cdnBaseUrl });
-      if (hit.from === "cdn") return await fetchImageDataUri(hit.url, "cdn");
+      if (hit.from === "cdn")
+        return await fetchStoredImageDataUri(hit.url, cdnBaseUrl);
     } catch (_e) {
       // fall through to the origin
     }
