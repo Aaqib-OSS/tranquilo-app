@@ -50,22 +50,22 @@
     "posthog-js": "^1.433.5",
     "sharp": "^0.35.5",
     "svix": "^2.5.0",
-    "ws": "^8.21.3"
+    "ws": "^8.22.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.12",
+    "@biomejs/biome": "2.5.15",
     "@electric-sql/pglite": "^0.5.8",
-    "@playwright/test": "^1.62.1",
+    "@playwright/test": "^1.64.0",
     "@types/bun": "^1.4.1",
     "@types/node": "^26.2.0",
-    "@types/ws": "^8.18.1",
+    "@types/ws": "^8.18.2",
     "@vercel/node": "^13.0.1",
     "@vitest/coverage-v8": "^5.0.1",
     "posthtml": "^0.16.7",
     "posthtml-extend": "^0.6.5",
     "prisma": "7.10.0",
     "typescript": "^7.0.2",
-    "vite": "^8.2.2",
+    "vite": "^8.2.5",
     "vitest": "^5.0.1"
   }
 }
