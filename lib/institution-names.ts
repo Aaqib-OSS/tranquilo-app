@@ -13,6 +13,8 @@ const INSTITUTION_NAMES: Record<string, string> = {
   wellcome: "Wellcome Collection",
   nga: "National Gallery of Art",
   tepapa: "Museum of New Zealand Te Papa Tongarewa",
+  mia: "Minneapolis Institute of Art",
+  aic: "Art Institute of Chicago",
 };
 
 // The Smithsonian is an umbrella over many museums, each with its own
@@ -51,7 +53,14 @@ function museumByHost(
   return fallback;
 }
 
+// Cooper Hewitt's object pages live on www.si.edu, identified by id prefix.
+const COOPER_HEWITT_OBJECT_PAGE =
+  /^https?:\/\/www\.si\.edu\/object\/(?:[^/?#]*:)?chndm_/i;
+
 function smithsonianMuseum(url: unknown): string {
+  if (COOPER_HEWITT_OBJECT_PAGE.test(String(url ?? ""))) {
+    return SMITHSONIAN_MUSEUMS["cooperhewitt.org"];
+  }
   return museumByHost(url, SMITHSONIAN_MUSEUMS, SMITHSONIAN_FALLBACK);
 }
 

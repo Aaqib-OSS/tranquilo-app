@@ -11,9 +11,19 @@ export type MediaType = (typeof vocabulary.media_types)[number];
 export type Palette = (typeof vocabulary.palettes)[number];
 export type SubjectType = (typeof vocabulary.subject_types)[number];
 
+export interface TeaVoicePublication {
+  title: string;
+  author: string | null;
+  publisher: string | null;
+  year: number | null;
+  pages: string | null;
+  url: string;
+}
+
 export interface TeaVoiceSource {
   text: string;
   url: string;
+  publication?: TeaVoicePublication;
 }
 
 export interface CastMember {
@@ -61,18 +71,8 @@ export interface Item {
   // as optional, not assume every item carries them.
   img_width: number | null;
   img_height: number | null;
-  palette_hex: string[] | null;
-  // Every distinct hue bucket among palette_hex's several colors (the
-  // real color filter) -- see classify_palette_buckets() in the ingestion
-  // repo. Same 9-value vocabulary as the existing `palette` facet, but
-  // multi-valued: an item can carry several.
-  palette_buckets: Palette[] | null;
-  // Up to 3 tags (1 primary + up to 2 secondary, in that
-  // order) from the closed vocabulary in artscroll-poc's
-  // vibe_taxonomy.py -- not sourced from shared/vocabulary.json like the
-  // fields above, so plain string[] rather than a literal union, same as
-  // caption_tea/tea_voice_status's own real-but-untyped vocabularies.
-  vibe_tags: string[] | null;
+  master_width?: number | null;
+  master_height?: number | null;
   url: string | null;
   license: string | null;
   category: Category | null;
@@ -87,23 +87,23 @@ export interface Item {
   subject_type: SubjectType | null;
   accentColor: string | null;
   contains_nudity: boolean | null;
-  caption_tea: string | null;
+  // The curated text (this and the five fields below) is absent from page
+  // rows; it arrives via ?shape=detail when the detail panel opens.
+  caption_tea?: string | null;
   caption_basic: string | null;
   tea_voice_status: string | null;
-  tea_voice_eligible: boolean | null;
-  tea_voice_sources: TeaVoiceSource[] | null;
-  cast: CastMember[] | null;
-  cast_context: CastContext | null;
+  tea_voice_sources?: TeaVoiceSource[] | null;
+  cast?: CastMember[] | null;
+  cast_context?: CastContext | null;
   cast_tier: string | null;
   storyline_ids: string[] | null;
   // Single-membership, unlike storyline_ids.
   set_of_work_id: string | null;
   twist_category: string | null;
   twist_hook: string | null;
-  twist_story: string | null;
-  twist_confidence: string | null;
-  twist_source_url: string | null;
-  music_mood: string | null;
+  twist_story?: string | null;
+  twist_source_url?: string | null;
+  palette_buckets?: Palette[] | null;
   shuffle_key: number;
   // Computed client-side after fetch, stashed onto the item -- never part
   // of the API response itself.
@@ -112,8 +112,23 @@ export interface Item {
   // whether they've since arrived via ?ids= -- absent/false means
   // "manifest row only, do not render yet."
   _full?: boolean;
+  // Set once the curated text (caption, cast, plot twist) has been
+  // requested via ?shape=detail and merged into the item.
+  _detail?: boolean;
   // Set alongside `_full` when the server reports an id as missing from an
   // ?ids= response, so an unresolvable id renders as a permanent empty
   // shell instead of retrying forever.
   _unavailable?: boolean;
 }
+
+// What ?shape=detail serves for one item.
+export type ItemDetail = Pick<
+  Item,
+  | "caption_tea"
+  | "tea_voice_sources"
+  | "cast"
+  | "cast_context"
+  | "twist_story"
+  | "twist_source_url"
+  | "palette_buckets"
+>;

@@ -93,6 +93,17 @@ describe("isAllowedOrigin", () => {
     ).toBe(true);
   });
 
+  it("allows AIC's IIIF host on both tiers, and no other host", () => {
+    const url =
+      "https://www.artic.edu/iiif/2/6644829f-f292-c5c4-a73c-0356a6fdbf0d/full/1686,/0/default.jpg";
+    for (const tier of ["display", "lightbox"] as const) {
+      expect(proxy.isAllowedOrigin("aic", tier, url)).toBe(true);
+    }
+    expect(
+      proxy.isAllowedOrigin("aic", "display", "https://evil.example/x.jpg"),
+    ).toBe(false);
+  });
+
   it("allows Te Papa's media host, on both tiers", () => {
     // Same gap as npm: tepapa went live with its display tier cached at
     // ingest, so the feed looked fine while every cache miss (the
@@ -106,6 +117,28 @@ describe("isAllowedOrigin", () => {
           "https://media.tepapa.govt.nz/collection/271820/full",
         ),
       ).toBe(true);
+    }
+  });
+
+  it("limits Europeana's lightbox tier to public DNS hosts over plain https", () => {
+    const ok = (u: string) => proxy.isAllowedOrigin("europeana", "lightbox", u);
+    expect(ok("https://images.example-museum.nl/a.jpg")).toBe(true);
+    for (const bad of [
+      "http://images.example-museum.nl/a.jpg",
+      "https://127.0.0.1/a.jpg",
+      "https://169.254.169.254/latest/meta-data",
+      "https://[::1]/a.jpg",
+      "https://localhost/a.jpg",
+      "https://localhost./a.jpg",
+      "https://foo.internal./a.jpg",
+      "https://169.254.169.254.nip.io/a.jpg",
+      "https://10-0-0-1.sslip.io/a.jpg",
+      "https://metadata.internal/a.jpg",
+      "https://intranet/a.jpg",
+      "https://images.example-museum.nl:8443/a.jpg",
+      "https://user:pw@images.example-museum.nl/a.jpg",
+    ]) {
+      expect(ok(bad)).toBe(false);
     }
   });
 
@@ -496,7 +529,7 @@ describe("the S3-write-failure path", () => {
     "utf8",
   );
   const section = src.slice(
-    src.indexOf("s3Location = null;"),
+    src.indexOf("let s3Location"),
     src.indexOf("// S3 not configured at all"),
   );
 

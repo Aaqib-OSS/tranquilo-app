@@ -29,6 +29,23 @@ describe("Smithsonian items", () => {
     ).toBe("Smithsonian American Art Museum");
   });
 
+  it("name Cooper Hewitt for its object page on www.si.edu", () => {
+    expect(
+      sourceLinkLabel(at("https://www.si.edu/object/chndm_1969-40-41")),
+    ).toBe("Cooper Hewitt, Smithsonian Design Museum");
+    expect(
+      sourceLinkLabel(
+        at("https://www.si.edu/object/kulobabrooch:chndm_1969-40-41"),
+      ),
+    ).toBe("Cooper Hewitt, Smithsonian Design Museum");
+  });
+
+  it("do not name Cooper Hewitt for another unit's www.si.edu page", () => {
+    expect(
+      sourceLinkLabel(at("https://www.si.edu/object/saam_1926.6.10")),
+    ).toBe("Smithsonian Institution");
+  });
+
   it("fall back to the Smithsonian itself, never a guessed museum", () => {
     expect(sourceLinkLabel(at("https://naturalhistory.si.edu/x"))).toBe(
       "Smithsonian Institution",
@@ -63,6 +80,11 @@ describe("sourceLinkLabel", () => {
     expect(sourceLinkLabel({ source: "wellcome" })).toBe("Wellcome Collection");
   });
 
+  it("maps aic to the institution's name, with 'at'", () => {
+    expect(sourceLinkLabel({ source: "aic" })).toBe("Art Institute of Chicago");
+    expect(sourceLinkPreposition({ source: "aic" })).toBe("at");
+  });
+
   it("maps nga to the institution's name, not a domain", () => {
     expect(sourceLinkLabel({ source: "nga" })).toBe("National Gallery of Art");
   });
@@ -93,6 +115,12 @@ describe("sourceLinkPreposition", () => {
 
   it("is 'at' for wellcome too, same reasoning", () => {
     expect(sourceLinkPreposition({ source: "wellcome" })).toBe("at");
+  });
+
+  it("is 'at' for mia, a named institution", () => {
+    expect(sourceLinkText({ source: "mia" })).toBe(
+      "View at Minneapolis Institute of Art",
+    );
   });
 
   it("is 'at' for nga, a named institution", () => {

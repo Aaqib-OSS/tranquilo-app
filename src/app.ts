@@ -4,7 +4,11 @@
 // imports below are side-effect-only; app.ts never constructs them,
 // it looks them up via document.getElementById() once they've upgraded.
 
+import { type AccountCollection, signInSaves } from "./app/AccountCollection";
 import { Analytics } from "./app/Analytics";
+import { ArtworkViewTracker } from "./app/ArtworkViewTracker";
+import { currentUser, signOut, verifySignIn } from "./app/accountAuth";
+import { accountsEnabled } from "./app/accountsFlag";
 import { wireAiDisclosureToggle } from "./app/aiDisclosureToggle";
 import { CatalogueCache } from "./app/CatalogueCache";
 import { COLLECTION_SOURCES, CollectionStore } from "./app/CollectionStore";
@@ -12,11 +16,13 @@ import { ExportService } from "./app/ExportService";
 import { FilterState } from "./app/FilterState";
 import { ItemsApiClient } from "./app/ItemsApiClient";
 import { OverlayHistoryManager } from "./app/OverlayHistoryManager";
+import { RateLimitedError } from "./app/RateLimitedError";
 import { ScrollDepthTracker } from "./app/ScrollDepthTracker";
 import { ScrollTelemetry } from "./app/ScrollTelemetry";
 import { SearchController } from "./app/SearchController";
 import { ShareService } from "./app/ShareService";
 import { SlugCodec } from "./app/SlugCodec";
+import { signInToken } from "./app/signInToken";
 import {
   isAggregatorSource,
   sourceLinkLabel,
@@ -31,33 +37,67 @@ import { TRANQUILO_CONFIG } from "./data/config.generated";
 import { renderErrorState } from "./errorState";
 import { buildEmptyCollectionSlide, buildIntroSlide } from "./feed/introSlides";
 import { createRecycleWindow } from "./feed/recycleWindow";
-import { createSlideBuilder } from "./feed/slideBuilder";
-import { applyDocumentLocale, formatNumber, t, tHtml } from "./i18n/index";
+import { createSlideBuilder, refreshCollectButtons } from "./feed/slideBuilder";
+import {
+  applyDocumentLocale,
+  currentLocale,
+  formatNumber,
+  t,
+  tHtml,
+} from "./i18n/index";
+import { filterUrl, parseFilterQuery } from "./logic/filterUrl";
+import { institutionOptions } from "./logic/institutions";
+import { hasMasterSize, printLinkEnabled } from "./logic/printOptions";
 import type { ITopbarHost } from "./types/ITopbarHost";
 import type { ITranquiloDetailModalHost } from "./types/ITranquiloDetailModalHost";
 import type { ITranquiloExportModalHost } from "./types/ITranquiloExportModalHost";
 import type { ITranquiloFeedHost } from "./types/ITranquiloFeedHost";
 import type { ITranquiloLightboxHost } from "./types/ITranquiloLightboxHost";
 import type { ITranquiloSetOfWorksModeHost } from "./types/ITranquiloSetOfWorksModeHost";
+import type { ITranquiloShelfModeHost } from "./types/ITranquiloShelfModeHost";
 import type { ITranquiloShelvesModeHost } from "./types/ITranquiloShelvesModeHost";
 import type { ITranquiloStorylineModeHost } from "./types/ITranquiloStorylineModeHost";
+import type { Category, Item } from "./types/Item";
+import type { MusicBucketKey } from "./types/MusicBucket";
+import type { PrintQuoteResult } from "./types/PrintQuote";
+import type { SetOfWork, SetOfWorkIndexEntry } from "./types/SetOfWork";
+import type { HeroShelf } from "./types/Shelf";
+import type { Storyline, StorylineIndexEntry } from "./types/Storyline";
 
 import "./components/TranquiloSupportStrip";
 import "./components/TranquiloNewsletterModal";
+import {
+  onAccountSignOut,
+  setAccountUser,
+} from "./components/TranquiloAccountModal";
+import type { TranquiloTopbar } from "./components/TranquiloTopbar";
 import "./components/TranquiloTopbar";
+import type { TranquiloMusicToggle } from "./components/TranquiloMusicToggle";
 import "./components/TranquiloMusicToggle";
+import type { TranquiloSearchBar } from "./components/TranquiloSearchBar";
 import "./components/TranquiloSearchBar";
+import type { TranquiloLightbox } from "./components/TranquiloLightbox";
 import "./components/TranquiloLightbox";
+import type { TranquiloDetailModal } from "./components/TranquiloDetailModal";
 import "./components/TranquiloDetailModal";
+import type { TranquiloStorylineMode } from "./components/TranquiloStorylineMode";
 import "./components/TranquiloStorylineMode";
+import type { TranquiloSetOfWorksMode } from "./components/TranquiloSetOfWorksMode";
 import "./components/TranquiloSetOfWorksMode";
+import type { TranquiloShelvesMode } from "./components/TranquiloShelvesMode";
 import "./components/TranquiloShelvesMode";
+import type { TranquiloShelfMode } from "./components/TranquiloShelfMode";
+import "./components/TranquiloShelfMode";
+import type { TranquiloExportModal } from "./components/TranquiloExportModal";
 import "./components/TranquiloExportModal";
+import type { TranquiloUpsellToast } from "./components/TranquiloUpsellToast";
 import "./components/TranquiloUpsellToast";
+import type { TranquiloFeed } from "./components/TranquiloFeed";
 import "./components/TranquiloFeed";
 
 import "./analytics/cloudflareBeacon";
 import "./analytics/posthog";
+import { PALETTE_BUCKET_SWATCH } from "./logic/paletteSwatches";
 
 class TranquiloApp {
   async start() {
@@ -86,7 +126,7 @@ class TranquiloApp {
         "curio:musicOn": "tranquilo:musicOn",
         "curio:searchHistory": "tranquilo:searchHistory",
       };
-      Object.keys(legacyMap).forEach((oldKey: any) => {
+      Object.keys(legacyMap).forEach((oldKey) => {
         const newKey = legacyMap[oldKey];
         const oldValue = localStorage.getItem(oldKey);
         if (oldValue !== null && localStorage.getItem(newKey) === null) {
@@ -136,15 +176,45 @@ class TranquiloApp {
     // scans for a same-artist/category swap.
     const FEED_PAGE_SIZE = TRANQUILO_CONFIG.feed.page_size;
 
-    const itemsApi = new ItemsApiClient(CACHE_BUST_VERSION, FEED_PAGE_SIZE);
-    function apiUrl(params: any) {
+    const itemsApi = new ItemsApiClient(
+      CACHE_BUST_VERSION,
+      FEED_PAGE_SIZE,
+      currentLocale(),
+    );
+    function apiUrl(params: Record<string, unknown>) {
       return itemsApi.apiUrl(params);
     }
-    function fetchJson(url: any, what: any) {
-      return itemsApi.fetchJson(url, what);
+    function fetchJson<T>(url: string, what: string) {
+      return itemsApi.fetchJson<T>(url, what);
     }
-    function fetchFeedPage(params: any) {
+    function fetchFeedPage(params: Record<string, unknown>) {
       return itemsApi.fetchFeedPage(params);
+    }
+    const printQuotes = new Map<string, Promise<PrintQuoteResult>>();
+    function itemPrintQuote(item: Item, product: string, country: string) {
+      const key = `${item.source}:${item.id}|${product}|${country}`;
+      let quote = printQuotes.get(key);
+      if (!quote) {
+        quote = itemsApi.fetchPrintQuote(
+          `${item.source}:${item.id}`,
+          product,
+          country,
+        );
+        quote.catch(() => printQuotes.delete(key));
+        printQuotes.set(key, quote);
+      }
+      return quote;
+    }
+    let printCountry: Promise<string | null> | null = null;
+    function itemPrintCountry(item: Item): Promise<string | null> {
+      if (!printLinkEnabled(location.search) || !hasMasterSize(item)) {
+        return Promise.resolve(null);
+      }
+      printCountry ??= itemsApi.fetchPrintRegion().then(
+        (r) => r.country,
+        () => null,
+      );
+      return printCountry;
     }
     function fetchFacets() {
       return itemsApi.fetchFacets();
@@ -161,29 +231,33 @@ class TranquiloApp {
     function fetchHeroPool() {
       return itemsApi.fetchHeroPool();
     }
-    function fetchStorylineDetail(id: any) {
+    function fetchStorylineDetail(id: string) {
       return itemsApi.fetchStorylineDetail(id);
     }
     function fetchSetOfWorksIndex() {
       return itemsApi.fetchSetOfWorksIndex();
     }
-    function fetchSetOfWorkDetail(id: any) {
+    function fetchSetOfWorkDetail(id: string) {
       return itemsApi.fetchSetOfWorkDetail(id);
     }
 
-    function countMatches(params: any) {
+    function countMatches(params: Record<string, unknown>) {
       return itemsApi.countMatches(params);
     }
 
-    function fetchItemsByIds(ids: any) {
+    function fetchItemsByIds(ids: string[]) {
       return itemsApi.fetchItemsByIds(ids);
+    }
+
+    function fetchItemsByKeys(keys: string[]) {
+      return itemsApi.fetchItemsByKeys(keys);
     }
 
     const catalogueCache = new CatalogueCache();
     const items = catalogueCache.items;
     const itemsById = catalogueCache.itemsById;
     const itemsByKey = catalogueCache.itemsByKey;
-    function absorbPage(rows: any) {
+    function absorbPage(rows: Parameters<CatalogueCache["absorbPage"]>[0]) {
       return catalogueCache.absorbPage(rows);
     }
 
@@ -204,55 +278,65 @@ class TranquiloApp {
     const musicBuckets = initFetches[3];
     const heroPool = initFetches[4];
     const setOfWorksIndex = initFetches[5];
-    const categoryToMusicBucket: Record<string, string> = {};
-    Object.keys(musicBuckets).forEach((key: string) => {
+    const categoryToMusicBucket = {} as Record<Category, MusicBucketKey>;
+    (Object.keys(musicBuckets) as MusicBucketKey[]).forEach((key) => {
       const category = musicBuckets[key].category;
       if (category) categoryToMusicBucket[category] = key;
     });
     const categories = ["All"].concat(
-      facets.categories.map((c: any) => c.value),
+      (facets.categories ?? []).map((c) => c.value),
     );
-    const storylinesById: Record<string, any> = {};
-    storylineIndex.forEach((s: any) => {
+    // Only buckets the catalogue has items in, from the startup facets fetch.
+    const paletteBucketOptions = (facets.palette_bucket || []).map(
+      (c: { value: string }) => ({
+        value: c.value,
+        swatch: PALETTE_BUCKET_SWATCH[c.value] || "transparent",
+      }),
+    );
+    const storylinesById: Record<string, StorylineIndexEntry> = {};
+    storylineIndex.forEach((s) => {
       storylinesById[s.id] = s;
     });
-    const setOfWorksById: Record<string, any> = {};
-    setOfWorksIndex.forEach((s: any) => {
+    const setOfWorksById: Record<string, SetOfWorkIndexEntry> = {};
+    setOfWorksIndex.forEach((s) => {
       setOfWorksById[s.id] = s;
     });
     // Postgres can't derive this itself, so it's computed here from the
     // storyline index fetched alongside it.
-    const storylinesShelf = shelves.filter(
-      (s: any) => s.id === "storylines",
-    )[0];
+    const storylinesShelf = shelves.find((s) => s.id === "storylines") as
+      | HeroShelf
+      | undefined;
     if (storylinesShelf) {
-      storylinesShelf.itemIds = storylineIndex.map((s: any) => s.cover_item_id);
+      storylinesShelf.itemIds = storylineIndex.map((s) => ({
+        id: s.cover_item_id,
+        source: s.cover_source,
+      }));
     }
     // Lazy cache: only populated once a storyline is actually opened.
-    const storylineDetailById: Record<string, any> = {};
-    function resolveStorylineDetail(id: any) {
+    const storylineDetailById: Record<string, Storyline> = {};
+    function resolveStorylineDetail(id: string) {
       if (storylineDetailById[id])
         return Promise.resolve(storylineDetailById[id]);
       return fetchStorylineDetail(id)
-        .then((storyline: any) => {
+        .then((storyline) => {
           storylineDetailById[id] = storyline;
           return storyline;
         })
-        .catch((err: any) => {
+        .catch((err: unknown) => {
           console.error("storylines: detail fetch failed", err);
           return null;
         });
     }
-    const setOfWorkDetailById: Record<string, any> = {};
-    function resolveSetOfWorkDetail(id: any) {
+    const setOfWorkDetailById: Record<string, SetOfWork> = {};
+    function resolveSetOfWorkDetail(id: string) {
       if (setOfWorkDetailById[id])
         return Promise.resolve(setOfWorkDetailById[id]);
       return fetchSetOfWorkDetail(id)
-        .then((setOfWork: any) => {
+        .then((setOfWork) => {
           setOfWorkDetailById[id] = setOfWork;
           return setOfWork;
         })
-        .catch((err: any) => {
+        .catch((err: unknown) => {
           console.error("set of works: detail fetch failed", err);
           return null;
         });
@@ -264,50 +348,91 @@ class TranquiloApp {
     // Captured once at share-banner show-time, reused by its dismiss/CTA
     // handlers so every event in the funnel -- not just the impression --
     // is attributable to which entry type (artwork vs storyline) triggered it.
-    let shareBannerSource: "artwork" | "storyline" | null = null;
+    let shareBannerSource:
+      | "artwork"
+      | "storyline"
+      | "shelf"
+      | "discover"
+      | null = null;
     let searchResultCount = 0;
 
-    const feedEl = document.getElementById("feed") as any;
-    const lightboxEl = document.getElementById("lightbox") as any;
-    const scrollHint = document.getElementById("scrollHint") as any;
+    const feedEl = document.getElementById("feed") as TranquiloFeed;
+    const lightboxEl = document.getElementById("lightbox") as TranquiloLightbox;
+    const scrollHint = document.getElementById("scrollHint") as HTMLElement;
     // index.html carries the English text as a no-JS fallback.
     scrollHint.textContent = t("feed.scrollHint");
-    const detailModalEl = document.getElementById("detailModal") as any;
+    const detailModalEl = document.getElementById(
+      "detailModal",
+    ) as TranquiloDetailModal;
     // Kept outside the topbar host so SearchController's outside-click
     // check can reference it directly.
-    const searchToggle = document.getElementById("searchToggle") as any;
-    const toastEl = document.getElementById("toast") as any;
-    const upsellToastEl = document.getElementById("upsellToast") as any;
-    const storylineModeEl = document.getElementById("storylineMode") as any;
-    const setOfWorksModeEl = document.getElementById("setOfWorksMode") as any;
-    const shelvesModeEl = document.getElementById("shelvesMode") as any;
-    const exportModalEl = document.getElementById("exportModal") as any;
+    const searchToggle = document.getElementById("searchToggle") as HTMLElement;
+    const toastEl = document.getElementById("toast") as HTMLElement;
+    const upsellToastEl = document.getElementById(
+      "upsellToast",
+    ) as TranquiloUpsellToast;
+    const storylineModeEl = document.getElementById(
+      "storylineMode",
+    ) as TranquiloStorylineMode;
+    const setOfWorksModeEl = document.getElementById(
+      "setOfWorksMode",
+    ) as TranquiloSetOfWorksMode;
+    const shelvesModeEl = document.getElementById(
+      "shelvesMode",
+    ) as TranquiloShelvesMode;
+    const shelfModeEl = document.getElementById(
+      "shelfMode",
+    ) as TranquiloShelfMode;
+    // Which shelf surface the detail panel steps back to on close.
+    let shelfReturnEl: { restore(): void } = shelvesModeEl;
+    // Set only when a Discover tile opens a storyline directly, so closing
+    // that storyline lands back on Discover rather than the feed.
+    let storylineReturnEl: { restore(): void } | null = null;
+    const exportModalEl = document.getElementById(
+      "exportModal",
+    ) as TranquiloExportModal;
     // Assigned as a property, not an attribute, since it carries live
     // functions rather than strings.
-    const topbarEl = document.querySelector(".topbar") as any;
+    const topbarEl = document.querySelector(".topbar") as TranquiloTopbar;
     const musicToggleEl = document.querySelector(
       "tranquilo-music-toggle",
-    ) as any;
+    ) as TranquiloMusicToggle;
     musicToggleEl.musicBuckets = musicBuckets;
     musicToggleEl.categoryToBucket = categoryToMusicBucket;
-    const searchBarEl = document.querySelector("tranquilo-search-bar") as any;
+    const searchBarEl = document.querySelector(
+      "tranquilo-search-bar",
+    ) as TranquiloSearchBar;
     searchBarEl.facets = facets;
-    searchBarEl.addEventListener("search-submit", (e: any) => {
-      runSearch(e.detail.query);
+    searchBarEl.setSourceOptions(institutionOptions(facets.sources));
+    searchBarEl.addEventListener("search-submit", (e) => {
+      runSearch((e as CustomEvent<{ query: string }>).detail.query);
     });
     searchBarEl.addEventListener("search-close-request", () => {
       requestOverlayClose(closeSearch);
+    });
+    searchBarEl.addEventListener("source-change", (e) => {
+      const { source, query } = (
+        e as CustomEvent<{ source: string | null; query: string }>
+      ).detail;
+      filterState.setSource(source);
+      trackEvent("source_filter_select", { source });
+      runSearch(query);
+    });
+    searchBarEl.addEventListener("storyline-filter-toggle", () => {
+      const on = filterState.toggleStorylineFilter();
+      trackEvent("storyline_filter_toggle", { on });
+      renderChips();
+      feedEl.render();
     });
     // Host methods below are wrapped in closures since several targets
     // (recycleWindow rebindings, createSlideShell, etc.) are assigned
     // later in this function, not hoisted -- a direct reference here
     // would capture undefined.
     const feedHost: ITranquiloFeedHost = {
-      createPager: (params: any, checkCategory: any, excludeIds: any) =>
-        createPager(params, checkCategory, excludeIds),
-      loadNextPage: (pager: any) => loadNextPage(pager),
-      fillFirstScreen: (pager: any, firstPage: any) =>
-        fillFirstScreen(pager, firstPage),
+      createPager: (params, checkCategory, excludeKeys) =>
+        createPager(params, checkCategory, excludeKeys),
+      loadNextPage: (pager) => loadNextPage(pager),
+      fillFirstScreen: (pager, firstPage) => fillFirstScreen(pager, firstPage),
       activeSlideIndex: () => activeSlideIndex(),
       updateRecycleWindow: () => {
         updateRecycleWindow();
@@ -315,13 +440,18 @@ class TranquiloApp {
       resetRecycleWindow: () => {
         resetRecycleWindow();
       },
-      resolveItemsByIds: (ids: any) => resolveItemsByIds(ids),
-      fetchItemsByIds: (ids: any) => fetchItemsByIds(ids),
-      absorbPage: (rows: any) => absorbPage(rows),
-      createSlideShell: (item: any) => createSlideShell(item),
+      resolveItemsByIds: (ids) => resolveItemsByIds(ids),
+      resolveItemsByKeys: (keys: string[]) => resolveItemsByKeys(keys),
+      fetchItemsByKeys: (keys: string[]) => fetchItemsByKeys(keys),
+      absorbPage: (rows) => absorbPage(rows),
+      createSlideShell: (item) => createSlideShell(item),
       getCollection: () => getCollection(),
-      collectionKeyFor: (item: any) => collectionKeyFor(item),
+      collectionKeyFor: (item) => collectionKeyFor(item),
+      isCollectionKey: (entry: string) =>
+        collectionStore.isCollectionKey(entry),
       getFilterState: () => filterState.snapshot(),
+      filterUrl: () => filterUrl(filterState.snapshot()),
+      clearFilterBanner: () => hideFilterBanner(),
       // Read-and-clear atomically, so a second render() never re-honours
       // a link already consumed.
       consumeDeepLinkSlug: () => {
@@ -341,111 +471,120 @@ class TranquiloApp {
     feedEl.app = feedHost;
     feedEl.heroPool = heroPool;
     const lightboxHost: ITranquiloLightboxHost = {
-      wireArtworkImageState: (
-        frame: any,
-        skeleton: any,
-        img: any,
-        src: any,
-        item: any,
-        tier: any,
-      ) => wireArtworkImageState(frame, skeleton, img, src, item, tier),
-      applyNudityGate: (frame: any, item: any) => {
+      wireArtworkImageState: (frame, skeleton, img, src, item, tier) =>
+        wireArtworkImageState(frame, skeleton, img, src, item, tier),
+      applyNudityGate: (frame, item) => {
         applyNudityGate(frame, item);
       },
-      sampleArtworkColor: (item: any, callback: any) => {
+      sampleArtworkColor: (item, callback) => {
         sampleArtworkColor(item, callback);
       },
-      trackEvent: (name: any, props: any) => {
+      trackEvent: (name, props) => {
         trackEvent(name, props);
       },
-      sourceLinkLabel: (item: any) => sourceLinkLabel(item),
-      isAggregatorSource: (item: any) => isAggregatorSource(item),
-      pushOverlayHistoryState: (name: any) => {
+      sourceLinkLabel: (item) => sourceLinkLabel(item),
+      isAggregatorSource: (item) => isAggregatorSource(item),
+      pushOverlayHistoryState: (name) => {
         pushOverlayHistoryState(name);
       },
-      requestOverlayClose: (closeFn: any) => {
+      requestOverlayClose: (closeFn) => {
         requestOverlayClose(closeFn);
       },
     };
     lightboxEl.app = lightboxHost;
     const detailModalHost: ITranquiloDetailModalHost = {
-      wireArtworkImageState: (
-        frame: any,
-        skeleton: any,
-        img: any,
-        src: any,
-        item: any,
-        tier: any,
-      ) => wireArtworkImageState(frame, skeleton, img, src, item, tier),
-      applyNudityGate: (frame: any, item: any) => {
+      wireArtworkImageState: (frame, skeleton, img, src, item, tier) =>
+        wireArtworkImageState(frame, skeleton, img, src, item, tier),
+      applyNudityGate: (frame, item) => {
         applyNudityGate(frame, item);
       },
-      sampleArtworkColor: (item: any, callback: any) => {
+      sampleArtworkColor: (item, callback) => {
         sampleArtworkColor(item, callback);
       },
-      storylineFor: (item: any) => storylineFor(item),
-      storylinePositionLabel: (item: any, storyline: any) =>
+      storylineFor: (item) => storylineFor(item),
+      storylinePositionLabel: (item, storyline) =>
         storylinePositionLabel(item, storyline),
-      setOfWorkFor: (item: any) => setOfWorkFor(item),
-      setOfWorkPositionLabel: (item: any, setOfWork: any) =>
+      setOfWorkFor: (item) => setOfWorkFor(item),
+      setOfWorkPositionLabel: (item, setOfWork) =>
         setOfWorkPositionLabel(item, setOfWork),
-      trackEvent: (name: any, props: any) => {
+      trackEvent: (name, props) => {
         trackEvent(name, props);
       },
-      hydrateItems: (items: any) => hydrateItems(items),
-      shareItem: (item: any) => {
+      hydrateItems: (items) => hydrateItems(items),
+      fetchItemDetail: (item) =>
+        itemsApi.fetchItemDetail(`${item.source}:${item.id}`),
+      shareItem: (item) => {
         shareItem(item);
       },
-      sourceLinkLabel: (item: any) => sourceLinkLabel(item),
-      sourceLinkText: (item: any) => sourceLinkText(item),
-      setArtistFilter: (artist: any) => {
+      openLightbox: (src, alt, item) => {
+        lightboxEl.open(src, alt, item);
+      },
+      sourceLinkLabel: (item) => sourceLinkLabel(item),
+      sourceLinkText: (item) => sourceLinkText(item),
+      setArtistFilter: (artist) => {
         setArtistFilter(artist);
       },
-      openStorylineMode: (storylineId: any) => {
+      applyPaletteFilter: (bucket) => {
+        applyPaletteFilter(bucket);
+      },
+      openStorylineMode: (storylineId) => {
+        storylineReturnEl = null;
         storylineModeEl.open(storylineId);
       },
-      openSetOfWorksMode: (setOfWorkId: any) => {
+      openSetOfWorksMode: (setOfWorkId) => {
         setOfWorksModeEl.open(setOfWorkId);
       },
-      pushOverlayHistoryState: (name: any) => {
+      pushOverlayHistoryState: (name) => {
         pushOverlayHistoryState(name);
       },
-      requestOverlayClose: (closeFn: any) => {
+      requestOverlayClose: (closeFn) => {
         requestOverlayClose(closeFn);
       },
       reopenShelvesMode: () => {
-        shelvesModeEl.restore();
+        shelfReturnEl.restore();
       },
-      showToast: (msg: any) => {
+      showToast: (msg) => {
         showToast(msg);
       },
+      printCountry: (item: Item) => itemPrintCountry(item),
+      printQuote: itemPrintQuote,
     };
     detailModalEl.app = detailModalHost;
-    detailModalEl.addEventListener("storyline-handoff-restore", (e: any) => {
+    detailModalEl.addEventListener("storyline-handoff-restore", (e) => {
+      const { id, position } = (
+        e as CustomEvent<{ id: string; position: number }>
+      ).detail;
       // Reopens at the last-read chapter, not the intro trailer.
-      storylineModeEl.open(e.detail.id, e.detail.position);
+      storylineModeEl.open(id, position);
     });
     const storylineModeHost: ITranquiloStorylineModeHost = {
-      getItem: (id: any) => itemsById[id],
-      resolveItemsByIds: (ids: any) => resolveItemsByIds(ids),
-      getStorylineDetail: (id: any) => storylineDetailById[id],
-      resolveStorylineDetail: (id: any) => resolveStorylineDetail(id),
-      applyNudityGate: (frame: any, item: any, compact: any) => {
+      getItem: (id) => itemsById[id],
+      getItemByKey: (key: string) => itemsByKey[key],
+      resolveItemsByIds: (ids) => resolveItemsByIds(ids),
+      resolveItemsByKeys: (keys: string[]) => resolveItemsByKeys(keys),
+      getStorylineDetail: (id) => storylineDetailById[id],
+      resolveStorylineDetail: (id) => resolveStorylineDetail(id),
+      applyNudityGate: (frame, item, compact) => {
         applyNudityGate(frame, item, compact);
       },
-      trackEvent: (name: any, props: any) => {
+      trackEvent: (name, props) => {
         trackEvent(name, props);
       },
-      openLightbox: (src: any, alt: any, item: any) => {
+      openLightbox: (src, alt, item) => {
         lightboxEl.open(src, alt, item);
       },
-      shareStoryline: (storyline: any) => {
+      shareStoryline: (storyline) => {
         shareStoryline(storyline);
       },
-      pushOverlayHistoryState: (name: any) => {
+      storylineClosed: () => {
+        const returnTo = storylineReturnEl;
+        storylineReturnEl = null;
+        returnTo?.restore();
+      },
+      pushOverlayHistoryState: (name) => {
         pushOverlayHistoryState(name);
       },
-      requestOverlayClose: (closeFn: any) => {
+      requestOverlayClose: (closeFn) => {
         requestOverlayClose(closeFn);
       },
     };
@@ -454,76 +593,122 @@ class TranquiloApp {
     // openDetailModal is direct since this mode closes itself first
     // instead of stacking under the detail panel.
     const setOfWorksModeHost: ITranquiloSetOfWorksModeHost = {
-      getItem: (id: any) => itemsById[id],
-      resolveItemsByIds: (ids: any) => resolveItemsByIds(ids),
-      getSetOfWorkDetail: (id: any) => setOfWorkDetailById[id],
-      resolveSetOfWorkDetail: (id: any) => resolveSetOfWorkDetail(id),
-      applyNudityGate: (frame: any, item: any, compact: any) => {
+      getItem: (id) => itemsById[id],
+      getItemByKey: (key: string) => itemsByKey[key],
+      resolveItemsByIds: (ids) => resolveItemsByIds(ids),
+      resolveItemsByKeys: (keys: string[]) => resolveItemsByKeys(keys),
+      getSetOfWorkDetail: (id) => setOfWorkDetailById[id],
+      resolveSetOfWorkDetail: (id) => resolveSetOfWorkDetail(id),
+      applyNudityGate: (frame, item, compact) => {
         applyNudityGate(frame, item, compact);
       },
-      trackEvent: (name: any, props: any) => {
+      trackEvent: (name, props) => {
         trackEvent(name, props);
       },
-      openLightbox: (src: any, alt: any, item: any) => {
+      openLightbox: (src, alt, item) => {
         lightboxEl.open(src, alt, item);
       },
-      openDetailModal: (item: any) => {
+      openDetailModal: (item) => {
         detailModalEl.open(item);
       },
-      pushOverlayHistoryState: (name: any) => {
+      pushOverlayHistoryState: (name) => {
         pushOverlayHistoryState(name);
       },
-      requestOverlayClose: (closeFn: any) => {
+      requestOverlayClose: (closeFn) => {
         requestOverlayClose(closeFn);
       },
     };
     setOfWorksModeEl.app = setOfWorksModeHost;
     // app.ts mediates between sibling components rather than letting
     // them reach into each other directly.
-    storylineModeEl.addEventListener("open-detail", (e: any) => {
+    storylineModeEl.addEventListener("open-detail", (e) => {
       detailModalEl.dispatchEvent(
         new CustomEvent("storyline-handoff-open", {
-          detail: e.detail,
+          detail: (e as CustomEvent).detail,
         }),
       );
     });
     shelvesModeEl.shelves = shelves;
     const shelvesModeHost: ITranquiloShelvesModeHost = {
-      apiUrl: (params: any) => apiUrl(params),
-      fetchJson: (url: any, what: any) => fetchJson(url, what),
-      absorbPage: (rows: any) => absorbPage(rows),
-      resolveItemsByIds: (ids: any) => resolveItemsByIds(ids),
-      hydrateItems: (items: any) => hydrateItems(items),
-      applyNudityGate: (frame: any, item: any, compact: any) => {
+      resolveItemsByKeys: (keys: string[]) => resolveItemsByKeys(keys),
+      apiUrl: (params) => apiUrl(params),
+      fetchJson: (url, what) => fetchJson(url, what),
+      absorbPage: (rows) =>
+        absorbPage(rows as Parameters<typeof absorbPage>[0]),
+      resolveItemsByIds: (ids) => resolveItemsByIds(ids),
+      hydrateItems: (items) => hydrateItems(items),
+      applyNudityGate: (frame, item, compact) => {
         applyNudityGate(frame, item, compact);
       },
-      storylineFor: (item: any) => storylineFor(item),
-      trackEvent: (name: any, props: any) => {
+      storylineIndex: () => storylineIndex,
+      openStoryline: (storylineId) => {
+        storylineReturnEl = shelvesModeEl;
+        storylineModeEl.open(storylineId);
+      },
+      trackEvent: (name, props) => {
         trackEvent(name, props);
       },
-      openDetailModal: (item: any, shelfContext: any) => {
+      openDetailModal: (item, shelfContext) => {
+        shelfReturnEl = shelvesModeEl;
         detailModalEl.open(item, shelfContext);
       },
-      pushOverlayHistoryState: (name: any) => {
+      shareShelf: (shelf) => {
+        shareService.shareShelf(shelf);
+      },
+      pushOverlayHistoryState: (name) => {
         pushOverlayHistoryState(name);
       },
-      requestOverlayClose: (closeFn: any) => {
+      requestOverlayClose: (closeFn) => {
         requestOverlayClose(closeFn);
       },
     };
     shelvesModeEl.app = shelvesModeHost;
-    const exportModalHost: ITranquiloExportModalHost = {
-      pushOverlayHistoryState: (name: any) => {
+    shelfModeEl.shelves = shelves;
+    const shelfModeHost: ITranquiloShelfModeHost = {
+      resolveItemsByKeys: (keys: string[]) => resolveItemsByKeys(keys),
+      apiUrl: (params) => apiUrl(params),
+      fetchJson: (url, what) => fetchJson(url, what),
+      absorbPage: (rows) =>
+        absorbPage(rows as Parameters<typeof absorbPage>[0]),
+      resolveItemsByIds: (ids) => resolveItemsByIds(ids),
+      hydrateItems: (items) => hydrateItems(items),
+      applyNudityGate: (frame, item, compact) => {
+        applyNudityGate(frame, item, compact);
+      },
+      trackEvent: (name, props) => {
+        trackEvent(name, props);
+      },
+      shareShelf: (shelf) => {
+        shareService.shareShelf(shelf);
+      },
+      openDetailModal: (item, shelfContext) => {
+        shelfReturnEl = shelfModeEl;
+        detailModalEl.open(item, shelfContext);
+      },
+      pushOverlayHistoryState: (name) => {
         pushOverlayHistoryState(name);
       },
-      requestOverlayClose: (closeFn: any) => {
+      requestOverlayClose: (closeFn) => {
+        requestOverlayClose(closeFn);
+      },
+      returnToDiscover: () => {
+        shelvesModeEl.open();
+      },
+    };
+    shelfModeEl.app = shelfModeHost;
+    const exportModalHost: ITranquiloExportModalHost = {
+      pushOverlayHistoryState: (name) => {
+        pushOverlayHistoryState(name);
+      },
+      requestOverlayClose: (closeFn) => {
         requestOverlayClose(closeFn);
       },
     };
     exportModalEl.app = exportModalHost;
     const topbarHost: ITopbarHost = {
-      onCategorySelect: (cat: any) => {
+      onCategorySelect: (cat) => {
         filterState.setCategory(cat);
+        filterState.setSource(null);
         filterState.setArtist(null);
         filterState.setSearch(null);
         filterState.setConcept(null);
@@ -536,11 +721,11 @@ class TranquiloApp {
         renderChips();
         feedEl.render();
       },
-      onStorylineFilterToggle: () => {
-        const on = filterState.toggleStorylineFilter();
-        trackEvent("storyline_filter_toggle", { on });
-        renderChips();
-        feedEl.render();
+      // Unlike every handler above, this deliberately leaves
+      // category/search/concept/collection alone -- the Palette dropdown
+      // is an independent, composable filter, not another exclusive mode.
+      onPaletteSelect: (bucket: string | null) => {
+        applyPaletteFilter(bucket);
       },
       onMusicToggle: () => {
         const on = musicToggleEl.toggle();
@@ -561,6 +746,7 @@ class TranquiloApp {
         showCollectionView();
       },
       onFilterBannerClear: () => {
+        filterState.setSource(null);
         filterState.setArtist(null);
         filterState.setSearch(null);
         filterState.setConcept(null);
@@ -654,6 +840,7 @@ class TranquiloApp {
           detailModalEl.open(item);
         },
         openStorylineMode: (storylineId: any) => {
+          storylineReturnEl = null;
           storylineModeEl.open(storylineId);
         },
         openSetOfWorksMode: (setOfWorkId: any) => {
@@ -692,28 +879,68 @@ class TranquiloApp {
       },
     );
 
+    // The browser's own saves, or the account's while signed in.
+    let savedStore: CollectionStore | AccountCollection = collectionStore;
+
     function collectionKeyFor(item: any) {
-      return collectionStore.keyFor(item);
+      return savedStore.keyFor(item);
     }
 
     function getCollection() {
-      return collectionStore.getAll();
+      return savedStore.getAll();
     }
 
     function isCollected(item: any) {
-      return collectionStore.isCollected(item);
+      return savedStore.isCollected(item);
     }
 
     function collectionCount() {
-      return collectionStore.count();
+      return savedStore.count();
     }
 
     function toggleCollect(item: any) {
-      const nowCollected = collectionStore.toggle(item);
+      const nowCollected = savedStore.toggle(item);
       if (nowCollected) {
-        upsellToastEl.maybeShow(collectionStore.count());
+        upsellToastEl.maybeShow(savedStore.count());
       }
       return nowCollected;
+    }
+
+    function redrawSaves() {
+      updateCollectionToggle();
+      refreshCollectButtons(feedEl);
+      if (filterState.getCollectionFilter()) feedEl.render();
+    }
+
+    async function startAccount() {
+      onAccountSignOut(async () => {
+        await signOut();
+        savedStore = collectionStore;
+        setAccountUser(null);
+        showToast(t("account.toast.signedOut"));
+        redrawSaves();
+      });
+      let email: string | null;
+      if (signInToken) {
+        email = await verifySignIn(signInToken);
+        showToast(
+          t(email ? "account.toast.signedIn" : "account.toast.linkExpired"),
+        );
+      } else {
+        email = await currentUser();
+      }
+      if (!email) return;
+      setAccountUser(email);
+      const saves = await signInSaves(collectionStore, (why) => {
+        showToast(
+          t(why === "full" ? "account.toast.full" : "account.toast.saveFailed"),
+        );
+        redrawSaves();
+      });
+      if (saves) {
+        savedStore = saves;
+        redrawSaves();
+      }
     }
 
     function migrateCollectionKeys() {
@@ -729,8 +956,23 @@ class TranquiloApp {
       updateCollectionToggle();
       topbarEl.setChips(categories, filterState.getCategory(), {
         collectionActive: filterState.getCollectionFilter(),
-        storylineActive: filterState.getStorylineFilter(),
+        paletteBuckets: paletteBucketOptions,
+        activePaletteBucket: filterState.getPaletteBucket(),
       });
+      // Lives in the search panel now, not the chips row -- see
+      // TranquiloSearchBar.ts's header comment for why. renderChips()
+      // already runs after every filter-state change in this file, so
+      // piggybacking the checkbox's sync here (rather than a second
+      // call site) keeps it from ever drifting out of sync with reality.
+      searchBarEl.setStorylineActive(filterState.getStorylineFilter());
+      searchBarEl.setSourceActive(filterState.getSource());
+    }
+
+    function applyPaletteFilter(bucket: string | null) {
+      filterState.setPaletteBucket(bucket);
+      trackEvent("palette_filter_select", { bucket });
+      renderChips();
+      feedEl.render();
     }
 
     function buildIntroSlideForFeed() {
@@ -758,6 +1000,7 @@ class TranquiloApp {
       {
         fetchFeedPage: fetchFeedPage,
         fetchItemsByIds: fetchItemsByIds,
+        fetchItemsByKeys: fetchItemsByKeys,
         absorbPage: absorbPage,
         buildSlideContents: buildSlideContents,
         maybeLoadMoreSlides: () => {
@@ -780,6 +1023,7 @@ class TranquiloApp {
     const loadNextPage = recycleWindow.loadNextPage;
     const fillFirstScreen = recycleWindow.fillFirstScreen;
     const resolveItemsByIds = recycleWindow.resolveItemsByIds;
+    const resolveItemsByKeys = recycleWindow.resolveItemsByKeys;
     const hydrateItems = recycleWindow.hydrateItems;
     const activeSlideIndex = recycleWindow.activeSlideIndex;
     const updateRecycleWindow = recycleWindow.updateRecycleWindow;
@@ -809,6 +1053,21 @@ class TranquiloApp {
     });
     feedEl.addEventListener("scroll", () => {
       scrollTelemetry.onScroll();
+    });
+
+    const artworkViewTracker = new ArtworkViewTracker({
+      activeSlideIndex: () => activeSlideIndex(),
+      getSlideRecords: () => feedEl.slideRecords,
+      trackEvent: (name: string, props?: Record<string, unknown>) =>
+        trackEvent(name, props),
+      pageLoadId: PAGE_LOAD_ID,
+    });
+    feedEl.addEventListener("scroll", () => artworkViewTracker.check(), {
+      passive: true,
+    });
+    feedEl.addEventListener("feed-settled", () => artworkViewTracker.check());
+    document.addEventListener("visibilitychange", () => {
+      artworkViewTracker.setPageVisible(document.visibilityState !== "hidden");
     });
 
     // One rule for every banner mode, not just the artist filter: a search
@@ -843,6 +1102,7 @@ class TranquiloApp {
     }
 
     function setArtistFilter(artist: any) {
+      filterState.setSource(null);
       filterState.setArtist(artist);
       filterState.setSearch(null);
       filterState.setConcept(null);
@@ -860,6 +1120,7 @@ class TranquiloApp {
     }
 
     function showCollectionView() {
+      filterState.setSource(null);
       filterState.setArtist(null);
       filterState.setSearch(null);
       filterState.setConcept(null);
@@ -921,6 +1182,7 @@ class TranquiloApp {
       setActiveCollectionFilter: (v: any) => {
         filterState.setCollectionFilter(v);
       },
+      getActiveSource: () => filterState.getSource(),
       getSearchResultCount: () => searchResultCount,
       setSearchResultCount: (v: any) => {
         searchResultCount = v;
@@ -929,6 +1191,7 @@ class TranquiloApp {
 
       clearSuggestions: () => searchBarEl.clearSuggestions(),
       setResultsLine: (html: any) => searchBarEl.setResultsLine(html),
+      setSearchLoading: (loading: boolean) => searchBarEl.setLoading(loading),
       openSearchBar: (prefill: any) => searchBarEl.open(prefill),
       closeSearchBar: () => searchBarEl.close(),
       pushHistory: (q: any) => searchBarEl.pushHistory(q),
@@ -988,6 +1251,7 @@ class TranquiloApp {
     const overlayHistory = new OverlayHistoryManager({
       detailModalEl,
       shelvesModeEl,
+      shelfModeEl,
       storylineModeEl,
       setOfWorksModeEl,
       lightboxEl,
@@ -1015,6 +1279,10 @@ class TranquiloApp {
     let hintHidden = false;
     function refreshScrollHint() {
       if (hintHidden) return;
+      if (feedEl.querySelector(".error-state")) {
+        scrollHint.classList.add("hidden");
+        return;
+      }
       const roomBelow =
         feedEl.scrollHeight - feedEl.clientHeight - feedEl.scrollTop;
       scrollHint.classList.toggle("hidden", roomBelow <= 40);
@@ -1067,6 +1335,7 @@ class TranquiloApp {
     // historical /index.html#{slug} form) is honoured by ordering
     // rather than by scrolling.
     migrateCollectionKeys();
+    if (accountsEnabled()) startAccount();
 
     const initialSlug = slugFromLocation();
     // Captured separately from pendingDeepLinkSlug itself: feedEl.render()
@@ -1078,7 +1347,49 @@ class TranquiloApp {
     if (hadDeepLinkArtwork) {
       pendingDeepLinkSlug = initialSlug;
     }
-    feedEl.render();
+    // Filters are only restored on the bare feed URL: every other path
+    // (artwork, storyline, shelf, discover) already names what to show.
+    // A category landing page names exactly one filter.
+    const categoryPage = slugCodec.categoryFromLocation();
+    const sharedFilters = /^\/(index\.html)?$/.test(location.pathname)
+      ? parseFilterQuery(location.search, {
+          categories,
+          sources: (facets.sources ?? []).map((s) => s.value),
+          paletteBuckets: paletteBucketOptions.map((o) => o.value),
+        })
+      : categoryPage && categories.includes(categoryPage)
+        ? {
+            query: null,
+            artist: null,
+            category: categoryPage,
+            source: null,
+            paletteBucket: null,
+            storylineFilter: false,
+          }
+        : null;
+    if (sharedFilters) {
+      filterState.setCategory(sharedFilters.category);
+      filterState.setSource(sharedFilters.source);
+      filterState.setPaletteBucket(sharedFilters.paletteBucket);
+      if (sharedFilters.storylineFilter) filterState.toggleStorylineFilter();
+    }
+    const restoresSearch =
+      sharedFilters !== null &&
+      (sharedFilters.query !== null || sharedFilters.source !== null);
+    if (restoresSearch) {
+      renderChips();
+      runSearch(sharedFilters.query ?? "");
+    } else if (sharedFilters?.artist) {
+      renderChips();
+      setArtistFilter(sharedFilters.artist);
+    } else {
+      renderChips();
+      feedEl.render(
+        hadDeepLinkArtwork
+          ? () => openDeepLinkedArtwork(initialSlug)
+          : undefined,
+      );
+    }
 
     // Opens after the feed renders (not instead of), so closing the
     // storyline leaves a real feed behind rather than a blank page.
@@ -1086,6 +1397,12 @@ class TranquiloApp {
     if (initialStorylineId) {
       storylineModeEl.open(initialStorylineId);
     }
+    const initialShelfId = slugCodec.shelfIdFromLocation();
+    const openedShelf = initialShelfId
+      ? shelfModeEl.open(initialShelfId)
+      : false;
+    const openedDiscover = slugCodec.isDiscoverLocation();
+    if (openedDiscover) shelvesModeEl.open();
 
     // Either deep-link form means the same thing for this banner: the
     // intro slide (and its Mission/Connect/Support cards) was skipped,
@@ -1094,15 +1411,35 @@ class TranquiloApp {
     // so forking into two independently-tracked states would only invite
     // them drifting out of sync.
     const arrivedViaShareLink =
-      hadDeepLinkArtwork || Boolean(initialStorylineId);
+      hadDeepLinkArtwork ||
+      Boolean(initialStorylineId) ||
+      openedShelf ||
+      openedDiscover;
     if (
       arrivedViaShareLink &&
       !sessionStorage.getItem(SESSION_SHARE_BANNER_KEY)
     ) {
-      shareBannerSource = hadDeepLinkArtwork ? "artwork" : "storyline";
+      shareBannerSource = hadDeepLinkArtwork
+        ? "artwork"
+        : initialStorylineId
+          ? "storyline"
+          : openedDiscover
+            ? "discover"
+            : "shelf";
       topbarEl.showShareBanner();
       sessionStorage.setItem(SESSION_SHARE_BANNER_KEY, "1");
       trackEvent("share_banner_shown", { source: shareBannerSource });
+    }
+
+    function openDeepLinkedArtwork(slug: string) {
+      const cut = slug.indexOf("-");
+      resolveItemsByKeys([`${slug.slice(0, cut)}:${slug.slice(cut + 1)}`])
+        .then((found) => {
+          if (found[0]) detailModalEl.open(found[0]);
+        })
+        .catch((err: unknown) => {
+          console.error("deep link: detail open failed", err);
+        });
     }
 
     function slugFromLocation() {
@@ -1119,9 +1456,16 @@ new TranquiloApp().start().catch((err: any) => {
   // Not feedEl -- that's declared inside start()'s own scope.
   const feedEl = document.getElementById("feed") as any;
   feedEl.innerHTML = "";
+  document.getElementById("scrollHint")?.classList.add("hidden");
   feedEl.appendChild(
     renderErrorState({
-      detail: err?.message || "Tranquilo failed to load.",
+      detail:
+        err instanceof RateLimitedError
+          ? "429 — Too many requests"
+          : err?.message || "Tranquilo failed to load.",
+      rateLimited: err instanceof RateLimitedError,
+      retryAfterSeconds:
+        err instanceof RateLimitedError ? err.retryAfterSeconds : null,
       onRetry: () => location.reload(),
     }),
   );

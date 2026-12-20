@@ -19,8 +19,14 @@
 // data-driven and only changes because app.ts called render();
 // index.html's "feed-loading" placeholder is left alone until then.
 
+import { RateLimitedError } from "../app/RateLimitedError";
+import { TRANQUILO_CONFIG } from "../data/config.generated";
+import { renderErrorState } from "../errorState";
+import { loadOpening } from "../feed/opening";
 import type { Pager } from "../feed/recycleWindow";
+import { sessionStart } from "../feed/sessionStart";
 import { HERO_COUNT, pickHeroes } from "../logic/logic";
+import type { HeroPoolEntry } from "../types/HeroPoolEntry";
 import type {
   FeedFilterState,
   ITranquiloFeedHost,
@@ -107,7 +113,7 @@ const URL_SYNC_DEBOUNCE_MS = 60;
 // through as literal text.
 function encodeSlugId(source: string, rawId: string): string {
   let idPart = rawId;
-  let m: any;
+  let m: RegExpExecArray | null;
   if (source === "commons" && idPart.slice(0, 5) === "File:") {
     idPart = idPart.slice(5);
   } else if (source === "europeana") {
@@ -142,7 +148,7 @@ export class TranquiloFeed extends HTMLElement {
   // The hero-rotation pool (sql/027_hero_items.sql), assigned once by
   // app.ts's init fetch. Each entry is {source, native_id, media_type};
   // pickHeroes() below narrows it to one session's actual pick.
-  heroPool: { source: string; native_id: string; media_type: string }[] = [];
+  heroPool: HeroPoolEntry[] = [];
 
   private feedPager: Pager | null = null;
   private activeRenderToken = 0;
@@ -153,9 +159,7 @@ export class TranquiloFeed extends HTMLElement {
   // Picked once per page load, so filtering into a category and back to
   // "All" keeps the same opening rather than reshuffling under the visitor.
   // null until the first render() that actually needs it.
-  private sessionHeroes:
-    | { source: string; native_id: string; media_type: string }[]
-    | null = null;
+  private sessionHeroes: HeroPoolEntry[] | null = null;
 
   // Decided once per page load, same reasoning as sessionHeroes above:
   // markFeedSeen() flips the localStorage flag the moment the first
@@ -181,15 +185,15 @@ export class TranquiloFeed extends HTMLElement {
   private allModeStart: number | null = null;
 
   private getAllModeStart(): number {
-    if (this.allModeStart === null) this.allModeStart = Math.random();
+    if (this.allModeStart === null)
+      this.allModeStart = sessionStart(
+        Math.random(),
+        TRANQUILO_CONFIG.feed.start_buckets,
+      );
     return this.allModeStart;
   }
 
-  private pickSessionHeroes(): {
-    source: string;
-    native_id: string;
-    media_type: string;
-  }[] {
+  private pickSessionHeroes(): HeroPoolEntry[] {
     if (this.sessionHeroes) return this.sessionHeroes;
     this.sessionHeroes = pickHeroes(this.heroPool, HERO_COUNT, heroRandom());
     return this.sessionHeroes;
@@ -217,12 +221,20 @@ export class TranquiloFeed extends HTMLElement {
   // activeStorylineFilter ANDing on top.
   //
   // Two modes are deliberately not paged, since both are already bounded:
-  // the collection (capped by MAX_IDS) and a deep link (one item deciding
+  // the collection (an id lookup) and a deep link (one item deciding
   // where the ordinary feed starts).
   render(onSettled?: () => void): void {
     const host = this.requireApp();
     host.resetScrollDepthTracking();
     host.resetRecycleWindow();
+    // Dims rather than snapping straight to a blank feed for the
+    // duration of whatever async work this mode needs -- removed in
+    // markFeedSettled(), the single completion choke point every branch
+    // below (success, empty-collection, and the error path) already
+    // funnels through. A pure CSS opacity transition: doesn't touch
+    // slideRecords or DOM structure, so none of the record-index/DOM-
+    // index invariants above are at risk.
+    this.classList.add("feed-transitioning");
     this.innerHTML = "";
     this.showLoadingSkeleton();
     this.feedPager = null;
@@ -263,7 +275,8 @@ export class TranquiloFeed extends HTMLElement {
       // record 0.
     } else {
       const introEl = host.buildIntroSlide();
-      this.appendChild(introEl);
+      // Ahead of the skeleton, so removing it shifts nothing.
+      this.prepend(introEl);
       this.slideRecords.push({
         el: introEl,
         item: null,
@@ -281,7 +294,11 @@ export class TranquiloFeed extends HTMLElement {
         // since a returning visitor is returning whether or not they
         // closed the tab -- then memoized for this page load, so a later
         // category round-trip doesn't read the flag markFeedSeen() just set.
-        if (!state.storylineFilter && this.showHeroesThisSession())
+        if (
+          !state.storylineFilter &&
+          !state.source &&
+          this.showHeroesThisSession()
+        )
           leadingItems = [];
       } else {
         params.category = state.category;
@@ -291,28 +308,41 @@ export class TranquiloFeed extends HTMLElement {
     if (state.storylineFilter) {
       params.has_storyline = "1";
     }
+    // The Palette dropdown/a per-item swatch tap -- composes with
+    // whichever ordinary-feed mode is active above (search, a plain
+    // concept, category browsing, artist, a deep link). Excluded from
+    // fixedItems mode (collection), which doesn't read `params` at all.
+    if (!fixedItems && state.paletteBucket) {
+      params.palette_bucket = state.paletteBucket;
+    }
+    if (!fixedItems && state.source) {
+      params.source = state.source;
+    }
 
     // Derived, never set by a branch. An intro is skipped only when one
     // exists and the visitor asked for something specific.
     const skipIntroToFirstItem =
-      introAdded && (state.category !== "All" || state.storylineFilter);
+      introAdded &&
+      (state.category !== "All" ||
+        state.storylineFilter ||
+        !!state.paletteBucket ||
+        !!state.source);
 
     // Everything below settles the first screenful, then hands off to the
     // pager -- one promise chain so every mode finishes through the same
     // path.
     let firstBatch: Promise<Item[]>;
     if (fixedItems) {
-      const collected = host.getCollection();
-      const ids = collected.map((entry) => {
-        // A collection entry is either a source-qualified key or a bare id
-        // depending on when it was saved; ?ids= matches native_id, so the
-        // qualifier is stripped here.
-        const colon = String(entry).indexOf(":");
-        return colon === -1 ? String(entry) : String(entry).slice(colon + 1);
-      });
-      firstBatch = ids.length
-        ? host
-            .resolveItemsByIds(ids)
+      const collected = host.getCollection().map(String);
+      // An entry is a source:native_id key, or a bare id saved before keys.
+      const keys = collected.filter((entry) => host.isCollectionKey(entry));
+      const bareIds = collected.filter((entry) => !host.isCollectionKey(entry));
+      firstBatch = collected.length
+        ? Promise.all([
+            host.resolveItemsByKeys(keys),
+            host.resolveItemsByIds(bareIds),
+          ])
+            .then(([byKey, byId]) => byKey.concat(byId))
             .then((rows) =>
               // Same membership test as the client filter, applied to what
               // came back rather than the catalogue.
@@ -346,18 +376,19 @@ export class TranquiloFeed extends HTMLElement {
         // Only what this session opens with -- excluding the whole pool
         // would hide the rest of its good items from the tail.
         this.pickSessionHeroes().forEach((h) => {
-          exclusions[String(h.native_id)] = true;
+          exclusions[`${h.source}:${h.native_id}`] = true;
         });
       }
       const pager = host.createPager(params, checkCategory, heroExclusions);
       if (state.category === "All") pager.start = this.getAllModeStart();
       this.feedPager = pager;
-      firstBatch = (leadingItems ? this.fetchHeroItems() : Promise.resolve([]))
-        .then((heroes) => {
-          leadingItems = heroes;
-          return host.loadNextPage(pager);
-        })
-        .then((page) => host.fillFirstScreen(pager, page));
+      firstBatch = loadOpening(
+        leadingItems ? () => this.fetchHeroItems() : null,
+        () => host.loadNextPage(pager),
+      ).then(({ heroes, page }) => {
+        if (leadingItems) leadingItems = heroes;
+        return host.fillFirstScreen(pager, page);
+      });
     }
 
     firstBatch
@@ -372,6 +403,12 @@ export class TranquiloFeed extends HTMLElement {
         // Only once something is genuinely on screen -- marking it at
         // render start would burn the first impression on a failed load.
         if (initial.length) markFeedSeen();
+
+        if (!initial.length && this.feedPager?.rateLimited) {
+          this.showRateLimited(this.feedPager.rateLimited.retryAfterSeconds);
+          this.markFeedSettled(onSettled);
+          return;
+        }
 
         if (!initial.length && state.collectionFilter) {
           const emptyEl = host.buildEmptyCollectionSlide();
@@ -408,17 +445,56 @@ export class TranquiloFeed extends HTMLElement {
         // skeleton, which would otherwise shimmer forever over nothing.
         console.error("items: feed render failed", err);
         this.clearLoadingSkeleton();
+        if (
+          err instanceof RateLimitedError &&
+          renderToken === this.activeRenderToken
+        ) {
+          this.showRateLimited(err.retryAfterSeconds);
+        }
         this.markFeedSettled(onSettled);
       });
   }
 
+  // Replaces whatever the failed render left behind; the next render()
+  // clears this like any other content.
+  private showRateLimited(retryAfterSeconds: number | null): void {
+    this.innerHTML = "";
+    const host = this.requireApp();
+    host.resetRecycleWindow();
+    // The search banner and artist card describe results that never loaded.
+    host.clearFilterBanner();
+    this.appendChild(
+      renderErrorState({
+        detail: "429 — Too many requests",
+        rateLimited: true,
+        retryAfterSeconds,
+        onRetry: () => location.reload(),
+      }),
+    );
+  }
+
   private markFeedSettled(onSettled?: () => void): void {
+    this.classList.remove("feed-transitioning");
     this.feedRenderCount++;
     window.__tranquiloFeedRenders = this.feedRenderCount;
     // For page chrome that depends on how much feed there is (the scroll
     // cue in app.ts), which can only be judged once a render has landed.
     this.dispatchEvent(new Event("feed-settled"));
+    this.syncUrlForFilterChange();
     if (onSettled) onSettled();
+  }
+
+  // A filter change re-renders without scrolling, so the scroll-driven
+  // sync never fires. Limited to filters being applied or just cleared:
+  // syncing every settle would rewrite storyline, shelf and discover URLs.
+  private syncUrlForFilterChange(): void {
+    const wasFiltered =
+      this.lastSyncedUrl?.startsWith("/?") ||
+      this.lastSyncedUrl?.startsWith("/v/category-") ||
+      false;
+    if (wasFiltered || this.requireApp().filterUrl()) {
+      this.scheduleUrlSync();
+    }
   }
 
   // Shown the instant render() clears the feed (any filter/category/search
@@ -493,8 +569,7 @@ export class TranquiloFeed extends HTMLElement {
 
   // Resolve a share slug to its item. slugFor() is `(source||"met")+"-"+id`,
   // so the source is everything before the first hyphen (ids legitimately
-  // contain hyphens, sources don't). The source then disambiguates, since
-  // ?ids= matches native_id alone and some items share one across sources.
+  // contain hyphens, sources don't).
   private resolveSlug(slug: string): Promise<Item | null> {
     const host = this.requireApp();
     const raw = String(slug || "");
@@ -504,12 +579,8 @@ export class TranquiloFeed extends HTMLElement {
     const id = raw.slice(cut + 1);
     if (!id) return Promise.resolve(null);
     return host
-      .fetchItemsByIds([id])
-      .then((body) => {
-        const rows = host.absorbPage(body.items || []);
-        const exact = rows.filter((i) => (i.source || "met") === source);
-        return exact[0] || rows[0] || null;
-      })
+      .fetchItemsByKeys([`${source}:${id}`])
+      .then((body) => host.absorbPage(body.items || [])[0] || null)
       .catch((err) => {
         // A feed starting at a random offset beats no feed, so a failed
         // lookup degrades to an ordinary session.
@@ -521,12 +592,12 @@ export class TranquiloFeed extends HTMLElement {
   private fetchHeroItems(): Promise<Item[]> {
     const host = this.requireApp();
     const picked = this.pickSessionHeroes();
-    // resolveItemsByIds(), not fetchItemsByIds()+absorbPage(): absorbPage()
-    // marks rows `_full = false`, which is wrong here since ?ids= returns
+    // resolveItemsByKeys(), not fetchItemsByKeys()+absorbPage(): absorbPage()
+    // marks rows `_full = false`, which is wrong here since ?keys= returns
     // fully hydrated rows -- absorbing them as unhydrated made the
     // recycling window immediately re-fetch the same ids.
     return host
-      .resolveItemsByIds(picked.map((h) => h.native_id))
+      .resolveItemsByKeys(picked.map((h) => `${h.source}:${h.native_id}`))
       .catch((err) => {
         // A missing opener is a worse feed, not a broken one.
         console.error("items: hero lookup failed", err);
@@ -537,14 +608,17 @@ export class TranquiloFeed extends HTMLElement {
   // Keeps the address bar pointing at whatever is on screen, so the URL is
   // a copyable reference to a specific artwork. replaceState, not
   // pushState: pushing an entry per slide would turn the back button into
-  // a slide-by-slide rewind.
+  // a slide-by-slide rewind. While filters are active the URL names the
+  // filters instead, so copying it shares the results, not one artwork.
   private syncUrlToActiveSlide(): void {
     const host = this.requireApp();
     if (!this.slideRecords.length) return;
     const rec = this.slideRecords[host.activeSlideIndex()];
+    const filters = host.filterUrl();
     // The intro slide has no item; that is the top of the feed, which is "/".
-    const url =
-      rec?.item != null
+    const url = filters
+      ? filters
+      : rec?.item != null
         ? `/v/${rec.item.source || "met"}-${encodeSlugId(rec.item.source || "met", rec.item.id)}`
         : "/";
     if (url === this.lastSyncedUrl) return;

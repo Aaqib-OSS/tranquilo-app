@@ -15,6 +15,8 @@
 // through the host object: this module owns paging and the hydrated
 // band, app.js owns the network layer and the feed-extension decision.
 
+import { RateLimitedError } from "../app/RateLimitedError";
+import { TRANQUILO_CONFIG } from "../data/config.generated";
 import {
   declusterPageOrder,
   recycleDelta,
@@ -22,6 +24,7 @@ import {
 } from "../logic/logic";
 import type { Item } from "../types/Item";
 import type { SlideRecord } from "../types/SlideRecord";
+import { sessionStart } from "./sessionStart";
 import type { ImageState } from "./slideBuilder";
 
 export interface Pager {
@@ -29,16 +32,19 @@ export interface Pager {
   // Ids this pager must not return, because something else already put
   // them on screen (the five hero items leading the "All" feed). A
   // Record used as a set, mirroring app.js's own `{ id: true }` shape.
-  excludeIds: Record<string, boolean> | null;
+  excludeKeys: Record<string, boolean> | null;
   start: number;
   cursor: string | null;
   carry: Item | null;
   exhausted: boolean;
   inFlight: Promise<Item[]> | null;
   checkCategory: boolean;
+  // Set when a page request was refused with 429, so a caller that gets an
+  // empty first page can tell "busy" from "nothing matches".
+  rateLimited?: { retryAfterSeconds: number | null };
 }
 
-interface FeedPageResponse {
+export interface FeedPageResponse {
   items?: Item[];
   next_cursor?: string | null;
 }
@@ -51,6 +57,7 @@ interface IdsResponse {
 export interface IRecycleWindowHost {
   fetchFeedPage(params: Record<string, unknown>): Promise<FeedPageResponse>;
   fetchItemsByIds(ids: string[]): Promise<IdsResponse>;
+  fetchItemsByKeys(keys: string[]): Promise<IdsResponse>;
   // Folds fetched rows into the shared item cache, preserving object
   // identity for rows already seen, since the feed, collection and every
   // SlideRecord alias these objects.
@@ -85,15 +92,15 @@ export function createRecycleWindow(
   function createPager(
     params: Record<string, unknown>,
     checkCategory?: boolean,
-    excludeIds?: Record<string, boolean> | null,
+    excludeKeys?: Record<string, boolean> | null,
   ): Pager {
     return {
       params,
-      excludeIds: excludeIds || null,
+      excludeKeys: excludeKeys || null,
       // The per-session start offset -- variety comes from this plus the
       // nightly re-keying of shuffle_key, not a per-request sort the
       // database can't index.
-      start: Math.random(),
+      start: sessionStart(Math.random(), TRANQUILO_CONFIG.feed.start_buckets),
       cursor: null,
       carry: null,
       exhausted: false,
@@ -129,9 +136,9 @@ export function createRecycleWindow(
         // server pages forward from the start offset, wraps once, stops.
         if (!body.next_cursor) pager.exhausted = true;
         let page = host.absorbPage(body.items || []);
-        if (pager.excludeIds) {
-          const exclude = pager.excludeIds;
-          page = page.filter((i) => !exclude[String(i.id)]);
+        if (pager.excludeKeys) {
+          const exclude = pager.excludeKeys;
+          page = page.filter((i) => !exclude[`${i.source}:${i.id}`]);
         }
         const ordered = declusterPageOrder(
           page,
@@ -146,6 +153,9 @@ export function createRecycleWindow(
         // Stop paging rather than retrying forever -- the feed keeps
         // whatever it has, a short feed rather than a broken one.
         pager.exhausted = true;
+        if (err instanceof RateLimitedError) {
+          pager.rateLimited = { retryAfterSeconds: err.retryAfterSeconds };
+        }
         console.error("items: feed page failed", err);
         return [];
       });
@@ -232,8 +242,11 @@ export function createRecycleWindow(
   // Data runs well ahead of the DOM: building a slide is expensive and
   // bounded to RECYCLE_RADIUS, but fetching one is cheap and should be far
   // enough ahead that scrolling never catches up. 30 either side is ~61
-  // ids, comfortably inside the endpoint's MAX_IDS of 500.
+  // ids, inside one lookup.
   const HYDRATE_RADIUS = 30;
+  // First lookup covers only slides this close to the viewer.
+  const FIRST_HYDRATE_RADIUS = 3;
+  let firstHydrationSent = false;
   const hydrateInFlight: Record<string, boolean> = {};
 
   // Requests are coalesced before sending -- issuing a fetch per window
@@ -244,6 +257,34 @@ export function createRecycleWindow(
   let hydrateQueue: Record<string, boolean> = {};
   let hydrateTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // Native ids repeat across sources, so hydration is keyed like absorbPage().
+  function itemKey(item: Item): string {
+    return `${item.source}:${item.id}`;
+  }
+
+  // Merged into the existing object, never swapped -- items, itemsById,
+  // itemsByKey and every SlideRecord.item alias the same reference.
+  function mergeFullRow(full: Item): Item | null {
+    const target = config.itemsByKey[itemKey(full)];
+    if (!target) return null;
+    for (const k in full) {
+      if (Object.hasOwn(full, k)) {
+        (target as unknown as Record<string, unknown>)[k] = (
+          full as unknown as Record<string, unknown>
+        )[k];
+      }
+    }
+    target._full = true;
+    return target;
+  }
+
+  function markUnavailable(target: Item | undefined): void {
+    if (target) {
+      target._full = true;
+      target._unavailable = true;
+    }
+  }
+
   function ensureHydrated(lo: number, hi: number): void {
     let queued = false;
     for (
@@ -253,13 +294,9 @@ export function createRecycleWindow(
     ) {
       const rec = config.slideRecords[i];
       if (!rec || rec.permanent || !rec.item) continue;
-      if (
-        rec.item._full ||
-        hydrateInFlight[rec.item.id] ||
-        hydrateQueue[rec.item.id]
-      )
-        continue;
-      hydrateQueue[rec.item.id] = true;
+      const key = itemKey(rec.item);
+      if (rec.item._full || hydrateInFlight[key] || hydrateQueue[key]) continue;
+      hydrateQueue[key] = true;
       queued = true;
     }
     if (queued && !hydrateTimer) {
@@ -272,60 +309,36 @@ export function createRecycleWindow(
     const need = Object.keys(hydrateQueue);
     hydrateQueue = {};
     if (!need.length) return;
-    // A band of 61 can't reach MAX_IDS (500), but a coalesced burst across
-    // several band moves could, so this is chunked rather than trusted to
-    // stay small.
-    const MAX_PER_REQUEST = 200;
-    for (let start = 0; start < need.length; start += MAX_PER_REQUEST) {
-      fetchHydrationBatch(need.slice(start, start + MAX_PER_REQUEST));
-    }
+    fetchHydrationBatch(need);
   }
 
   function fetchHydrationBatch(need: string[]): void {
-    need.forEach((id) => {
-      hydrateInFlight[id] = true;
+    need.forEach((key) => {
+      hydrateInFlight[key] = true;
     });
     host
-      .fetchItemsByIds(need)
+      .fetchItemsByKeys(need)
       .then((body) => {
-        (body.items || []).forEach((full) => {
-          const target = config.itemsById[full.id];
-          // Merged into the existing object, never swapped -- items,
-          // itemsById and every SlideRecord.item alias the same reference.
-          if (target) {
-            for (const k in full) {
-              if (Object.hasOwn(full, k)) {
-                (target as unknown as Record<string, unknown>)[k] = (
-                  full as unknown as Record<string, unknown>
-                )[k];
-              }
-            }
-            target._full = true;
-          }
-        });
+        (body.items || []).forEach(mergeFullRow);
         // Anything the server couldn't return must not be retried forever
         // -- marking it _full leaves it a permanent empty shell instead.
         if (body.missing?.length) {
-          body.missing.forEach((id) => {
-            const target = config.itemsById[id];
-            if (target) {
-              target._full = true;
-              target._unavailable = true;
-            }
+          body.missing.forEach((key) => {
+            markUnavailable(config.itemsByKey[key]);
           });
           console.warn(
             `items: ${body.missing.length} id(s) could not be loaded`,
           );
         }
-        need.forEach((id) => {
-          delete hydrateInFlight[id];
+        need.forEach((key) => {
+          delete hydrateInFlight[key];
         });
         buildWindowContents();
       })
       .catch((err) => {
         // Release the in-flight marks so a later pass can retry.
-        need.forEach((id) => {
-          delete hydrateInFlight[id];
+        need.forEach((key) => {
+          delete hydrateInFlight[key];
         });
         console.error("items: hydration failed", err);
       });
@@ -337,31 +350,17 @@ export function createRecycleWindow(
   function hydrateItems(items: Item[]): Promise<void> {
     const need: string[] = [];
     (items || []).forEach((i) => {
-      if (i && !i._full && need.indexOf(i.id) === -1) need.push(i.id);
+      if (i && !i._full && need.indexOf(itemKey(i)) === -1) {
+        need.push(itemKey(i));
+      }
     });
     if (!need.length) return Promise.resolve();
     return host
-      .fetchItemsByIds(need)
+      .fetchItemsByKeys(need)
       .then((body) => {
-        (body.items || []).forEach((full) => {
-          const target = config.itemsById[full.id];
-          if (target) {
-            for (const k in full) {
-              if (Object.hasOwn(full, k)) {
-                (target as unknown as Record<string, unknown>)[k] = (
-                  full as unknown as Record<string, unknown>
-                )[k];
-              }
-            }
-            target._full = true;
-          }
-        });
-        (body.missing || []).forEach((id) => {
-          const target = config.itemsById[id];
-          if (target) {
-            target._full = true;
-            target._unavailable = true;
-          }
+        (body.items || []).forEach(mergeFullRow);
+        (body.missing || []).forEach((key) => {
+          markUnavailable(config.itemsByKey[key]);
         });
       })
       .catch((err) => {
@@ -391,32 +390,9 @@ export function createRecycleWindow(
       ? host
           .fetchItemsByIds(missing)
           .then((body) => {
-            (body.items || []).forEach((full) => {
-              const target = config.itemsById[full.id];
-              if (target) {
-                for (const k in full) {
-                  if (Object.hasOwn(full, k)) {
-                    (target as unknown as Record<string, unknown>)[k] = (
-                      full as unknown as Record<string, unknown>
-                    )[k];
-                  }
-                }
-                target._full = true;
-              } else {
-                // Never seen: adopt it so every later lookup aliases the
-                // same object.
-                full._full = true;
-                config.items.push(full);
-                config.itemsById[full.id] = full;
-                config.itemsByKey[`${full.source}:${full.id}`] = full;
-              }
-            });
+            (body.items || []).forEach(mergeOrAdopt);
             (body.missing || []).forEach((id) => {
-              const target = config.itemsById[id];
-              if (target) {
-                target._full = true;
-                target._unavailable = true;
-              }
+              markUnavailable(config.itemsById[id]);
             });
           })
           .catch((err) => {
@@ -427,6 +403,43 @@ export function createRecycleWindow(
     return done.then(() =>
       wanted.map((id) => config.itemsById[id]).filter(Boolean),
     );
+  }
+
+  // resolveItemsByIds() for callers that know each item's source, which
+  // a bare native id cannot name unambiguously.
+  function resolveItemsByKeys(keys: string[]): Promise<Item[]> {
+    const wanted: string[] = [];
+    (keys || []).forEach((key) => {
+      if (wanted.indexOf(key) === -1) wanted.push(key);
+    });
+    if (!wanted.length) return Promise.resolve([]);
+    const missing = wanted.filter((key) => !config.itemsByKey[key]?._full);
+    const done = missing.length
+      ? host
+          .fetchItemsByKeys(missing)
+          .then((body) => {
+            (body.items || []).forEach(mergeOrAdopt);
+            (body.missing || []).forEach((key) => {
+              markUnavailable(config.itemsByKey[key]);
+            });
+          })
+          .catch((err) => {
+            // Render with whatever resolved rather than showing nothing.
+            console.error("items: key resolution failed", err);
+          })
+      : Promise.resolve();
+    return done.then(() =>
+      wanted.map((key) => config.itemsByKey[key]).filter(Boolean),
+    );
+  }
+
+  // Never seen: adopt it so every later lookup aliases the same object.
+  function mergeOrAdopt(full: Item): void {
+    if (mergeFullRow(full)) return;
+    full._full = true;
+    config.items.push(full);
+    config.itemsById[full.id] = full;
+    config.itemsByKey[itemKey(full)] = full;
   }
 
   // Every slide is exactly one feed-viewport tall (.slide and .feed are
@@ -460,6 +473,14 @@ export function createRecycleWindow(
     });
     // Fetch a much wider band than we build, so scrolling rarely outruns data.
     const active = activeSlideIndex();
+    if (!firstHydrationSent) {
+      firstHydrationSent = true;
+      ensureHydrated(
+        active - FIRST_HYDRATE_RADIUS,
+        active + FIRST_HYDRATE_RADIUS,
+      );
+      flushHydrateQueue();
+    }
     ensureHydrated(active - HYDRATE_RADIUS, active + HYDRATE_RADIUS);
     // Extend the feed itself when the end comes into range -- cheap to
     // call per frame, returns immediately unless near the end.
@@ -472,6 +493,7 @@ export function createRecycleWindow(
     config.slideRecords.length = 0;
     hydratedLo = 0;
     hydratedHi = -1;
+    firstHydrationSent = false;
     // Deliberately not clearing hydrateInFlight: those requests are still
     // wanted regardless of which view is showing the items.
   }
@@ -496,6 +518,7 @@ export function createRecycleWindow(
     ensureHydrated,
     flushHydrateQueue,
     resolveItemsByIds,
+    resolveItemsByKeys,
     hydrateItems,
     fetchHydrationBatch,
     activeSlideIndex,

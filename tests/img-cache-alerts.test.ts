@@ -70,7 +70,7 @@ describe("token bucket exhaustion", () => {
   });
 
   it("does NOT report a held source", async () => {
-    // commons has zero effective budget by design while the hold stands.
+    // commons has zero effective budget by design.
     await sql.query(
       "UPDATE source_fetch_state SET tokens = 0 WHERE source = 'commons'",
     );
@@ -182,8 +182,8 @@ describe("every alert fails safe", () => {
     const broken = async () => {
       throw new Error("connection refused");
     };
-    expect(await alerts.checkTokenBuckets(broken)).toEqual([]);
-    expect(await alerts.checkEvictionThrash(broken)).toEqual([]);
-    expect(await alerts.checkRateLimits(broken)).toEqual([]);
+    expect(await alerts.checkTokenBuckets(broken as never)).toEqual([]);
+    expect(await alerts.checkEvictionThrash(broken as never)).toEqual([]);
+    expect(await alerts.checkRateLimits(broken as never)).toEqual([]);
   });
 });

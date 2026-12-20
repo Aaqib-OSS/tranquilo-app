@@ -35,6 +35,7 @@ model items {
   medium String?
   credit String?
   photographer String?
+  contributors Json?
   tags   String?
 
   title_in_original_language String?
@@ -99,9 +100,16 @@ model items {
   // See sql/042_items_source_verified_at.sql.
   source_verified_at DateTime? @db.Timestamptz
 
+  // See sql/049_items_master_dims.sql.
+  master_width           Int?
+  master_height          Int?
+  master_dims_checked_at DateTime? @db.Timestamptz
+
   attribution_type   String?
   artist_nationality String?
   artist_lifespan    String?
+  // See sql/051_items_artist_raw.sql. Internal only.
+  artist_raw         String?
   culture            String?
   culture_period     String?
 
@@ -120,6 +128,14 @@ model items {
 
   shuffle_key Float @default(0)
 
+  // See sql/063_items_updated_at.sql. Maintained by a trigger.
+  updated_at DateTime @default(now()) @db.Timestamptz
+
+  // See sql/064_items_external_ids.sql. JSON objects, NULL until captured.
+  external_ids Json?
+  source_meta  Json?
+
+  @@index([updated_at, id], map: "items_updated_at_idx")
   @@index([search_text(ops: raw("gin_trgm_ops"))], type: Gin, map: "items_search_text_trgm_idx")
   @@unique([source, native_id], map: "items_source_native_id_idx")
 }

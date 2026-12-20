@@ -20,12 +20,24 @@
 // Renders into light DOM, not a shadow root: every style already lives in
 // css/style.css.
 
-import { type CitationStyle, formatCitation } from "../app/citation";
+import {
+  type CitationStyle,
+  formatCitation,
+  publicationLabel,
+} from "../app/citation";
 import { licenseLabel } from "../app/licenseLabels";
 import { currentLocale, facetLabel, type MessageKey, t } from "../i18n/index";
 import { isNamedMaker } from "../logic/logic";
+import { PALETTE_BUCKET_SWATCH } from "../logic/paletteSwatches";
+import {
+  importTaxApplies,
+  PRINT_COUNTRIES,
+  printOptionsFor,
+  regionForCountry,
+} from "../logic/printOptions";
 import type { ITranquiloDetailModalHost } from "../types/ITranquiloDetailModalHost";
-import type { Item } from "../types/Item";
+import type { Item, TeaVoiceSource } from "../types/Item";
+import type { PrintQuoteResult } from "../types/PrintQuote";
 import { on } from "../utils/on";
 
 // Built when the element mounts, with text from src/i18n escaped on the way
@@ -160,6 +172,31 @@ function originRows(item: Item): string {
 // but unconfirmed), the intro switches to softened language and each
 // hedged name gets a "Possibly" prefix, so it's never presented with a
 // grounded identification's confidence.
+// One dot per palette bucket the work was classified into. Arrives with the
+// detail fetch, so it is absent until then.
+function buildPaletteDotsHtml(item: Item): string {
+  const buckets = (item.palette_buckets ?? []).filter(
+    (bucket) => PALETTE_BUCKET_SWATCH[bucket],
+  );
+  if (!buckets.length) return "";
+  const dots = buckets
+    .map((bucket) => {
+      const bucketName = facetLabel("palette", bucket);
+      const tooltip = escapeHtml(
+        t("detail.palette.tooltip", {
+          bucket: bucketName,
+          bucketLower: bucketName.toLocaleLowerCase(),
+        }),
+      );
+      const label = escapeHtml(
+        t("detail.palette.find", { bucket: facetLabel("palette", bucket) }),
+      );
+      return `<button class="palette-dot" type="button" data-bucket="${escapeHtml(bucket)}" style="background-color:${PALETTE_BUCKET_SWATCH[bucket]}" aria-label="${label}" title="${tooltip}"></button>`;
+    })
+    .join("");
+  return `<div class="detail-palette" role="group" aria-label="${escapeHtml(t("filters.palette"))}">${dots}</div>`;
+}
+
 function buildCastSectionHtml(item: Item): string {
   if (!item.cast || (item.cast_tier !== "full" && item.cast_tier !== "partial"))
     return "";
@@ -194,7 +231,7 @@ function buildCastSectionHtml(item: Item): string {
         person.status === "grounded" && person.tidbit
           ? `<p>${escapeHtml(person.tidbit)}</p>${
               person.source_url
-                ? `<a class="source-link" href="${person.source_url}" target="_blank" rel="noopener"><span class="link-text">${escapeHtml(t("detail.source"))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>`
+                ? `<a class="source-link" href="${escapeHtml(person.source_url)}" target="_blank" rel="noopener"><span class="link-text">${escapeHtml(t("detail.source"))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>`
                 : ""
             }`
           : `<p class="cast-no-tidbit">${escapeHtml(t("detail.cast.noDetail"))}</p>`;
@@ -358,14 +395,14 @@ function wireReportMenu(
 // copy itself rather than a different badge or box treatment, so every
 // confidence tier shares one visual style.
 function buildTwistSectionHtml(item: Item): string {
-  if (!item.twist_category) return "";
+  if (!item.twist_category || !item.twist_story) return "";
   const sourceLinkHtml = item.twist_source_url
-    ? `<a class="source-link" href="${item.twist_source_url}" target="_blank" rel="noopener"><span class="link-text">${escapeHtml(t("detail.source"))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>`
+    ? `<a class="source-link" href="${escapeHtml(item.twist_source_url)}" target="_blank" rel="noopener"><span class="link-text">${escapeHtml(t("detail.source"))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>`
     : "";
   return (
     `<div class="twist-box">` +
     `<div class="twist-label">${TWIST_SVG}<span>${escapeHtml(t("detail.twist"))}</span></div>` +
-    `<p>${escapeHtml(item.twist_story || "")}</p>${sourceLinkHtml}</div>`
+    `<p>${escapeHtml(item.twist_story)}</p>${sourceLinkHtml}</div>`
   );
 }
 
@@ -380,6 +417,28 @@ const TEA_SOURCE_SVG =
   '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>' +
   '<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>';
 
+// A book behind a claim gets its own icon, linking to where a reader can
+// get it.
+const TEA_BOOK_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>' +
+  '<path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>';
+
+function teaBookSourceHtml(src: TeaVoiceSource): string {
+  const pub = src.publication;
+  if (!pub?.url) return "";
+  const label = publicationLabel(pub);
+  const tip = src.text ? `${src.text} — ${label}` : label;
+  return (
+    `<a class="tea-book-source" href="${escapeHtml(pub.url)}" ` +
+    'target="_blank" rel="noopener noreferrer" ' +
+    `title="${escapeHtml(tip)}" ` +
+    `aria-label="${escapeHtml(t("detail.bookSource", { title: pub.title }))}">` +
+    `${TEA_BOOK_SVG}</a>`
+  );
+}
+
 function sourceHostLabel(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -390,21 +449,18 @@ function sourceHostLabel(url: string): string {
 }
 
 // "Cite this work": MLA, APA and ABNT (the Brazilian standard), each with
-// its own Copy button. Collapsed until asked for. Offered only alongside a Tea caption, the reviewed tier whose
-// readers (educators, students) are the ones asking for citations.
+// its own Copy button. Collapsed until asked for.
 const CITATION_STYLES: { style: CitationStyle; label: string }[] = [
   { style: "mla", label: "MLA" },
   { style: "apa", label: "APA" },
   { style: "abnt", label: "ABNT" },
 ];
 
-function citeButtonHtml(item: Item): string {
-  if (!item.caption_tea) return "";
+function citeButtonHtml(): string {
   return `<button class="btn-cite" type="button" aria-expanded="false">${escapeHtml(t("detail.cite.button"))}</button>`;
 }
 
 function citePanelHtml(item: Item): string {
-  if (!item.caption_tea) return "";
   return `<div class="cite-panel" hidden>${CITATION_STYLES.map(
     ({ style, label }) =>
       `<div class="cite-row" data-style="${style}"><span class="cite-style">${label}</span>` +
@@ -443,6 +499,154 @@ function wireCite(container: HTMLElement): void {
   }
 }
 
+function wirePrint(
+  container: HTMLElement,
+  item: Item,
+  host: ITranquiloDetailModalHost,
+): void {
+  const btn = container.querySelector<HTMLButtonElement>(".btn-print");
+  const panel = container.querySelector<HTMLElement>(".print-panel");
+  if (!btn || !panel) return;
+  const panelEl: HTMLElement = panel;
+  const orientation =
+    (item.master_width ?? 0) > (item.master_height ?? 0) ? "hor" : "ver";
+  const mockup = (p: string) =>
+    `<div class="mockup mockup-${p}" data-orientation="${orientation}">` +
+    `<div class="mockup-surface"><img src="${escapeHtml(item.img)}" alt="" loading="lazy" decoding="async"></div></div>`;
+  const countryName = (code: string) =>
+    new Intl.DisplayNames([currentLocale()], { type: "region" }).of(code) ??
+    code;
+  const money = (amount: number, currency: string) =>
+    new Intl.NumberFormat(currentLocale(), {
+      style: "currency",
+      currency,
+    }).format(amount);
+  let renderId = 0;
+
+  function fillQuote(
+    row: HTMLElement,
+    country: string,
+    result: PrintQuoteResult | null,
+  ) {
+    const price = row.querySelector<HTMLElement>(".print-price");
+    const delivery = row.querySelector<HTMLElement>(".print-delivery");
+    if (!price || !delivery) return;
+    if (!result) {
+      price.textContent = t("detail.print.priceUnavailable");
+    } else if (!result.available) {
+      price.textContent = t("detail.print.notAvailable", {
+        country: countryName(country),
+      });
+    } else {
+      price.textContent = money(result.total, result.currency);
+      const days =
+        result.minDays !== null && result.maxDays !== null
+          ? t("detail.print.deliveryDays", {
+              min: String(result.minDays),
+              max: String(result.maxDays),
+            })
+          : "";
+      delivery.textContent = [
+        t("detail.print.deliveryIncluded", {
+          price: money(result.delivery, result.currency),
+        }),
+        days,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+  }
+
+  function render(country: string, refocus = false) {
+    const id = ++renderId;
+    const region = regionForCountry(country);
+    const products = printOptionsFor(item, region);
+    const countries = [...PRINT_COUNTRIES].sort((a, b) =>
+      countryName(a).localeCompare(countryName(b), currentLocale()),
+    );
+    panelEl.innerHTML =
+      `<label class="print-ship-to"><span>${escapeHtml(t("detail.print.shipTo"))}</span><select>${countries
+        .map(
+          (code) =>
+            `<option value="${code}"${code === country ? " selected" : ""}>${escapeHtml(countryName(code))}</option>`,
+        )
+        .join("")}</select></label>` +
+      products
+        .map((p) => {
+          const name = t(`print.product.${p}` as MessageKey);
+          return (
+            `<div class="print-option" data-product="${p}">` +
+            `<button class="print-thumb" type="button" aria-expanded="false" aria-label="${escapeHtml(t("detail.print.showMockup", { product: name }))}">${mockup(p)}</button>` +
+            `<span class="print-label"><span class="print-name">${escapeHtml(name)}</span>` +
+            `<span class="print-size">${escapeHtml(t(`print.size.${p}` as MessageKey))}</span></span>` +
+            `<span class="print-quote"><span class="print-price" aria-live="polite">${escapeHtml(t("detail.print.priceLoading"))}</span>` +
+            `<span class="print-delivery"></span></span>` +
+            `<div class="print-mockup-large" hidden>${mockup(p)}` +
+            `<p class="print-mockup-note">${escapeHtml(t("detail.print.mockupNote"))}</p></div></div>`
+          );
+        })
+        .join("") +
+      `<p class="print-soon">${[
+        t("detail.print.approximate"),
+        importTaxApplies(region) && t("detail.print.importTax"),
+        t("detail.print.soon"),
+      ]
+        .filter(Boolean)
+        .map((text) => escapeHtml(text as string))
+        .join(" ")}</p>`;
+    const select = panelEl.querySelector<HTMLSelectElement>(
+      ".print-ship-to select",
+    );
+    if (select) {
+      on(select, "change", () => render(select.value, true));
+      if (refocus) select.focus();
+    }
+    const rows = [...panelEl.querySelectorAll<HTMLElement>(".print-option")];
+    for (const row of rows) {
+      const thumb = row.querySelector<HTMLButtonElement>(".print-thumb");
+      const large = row.querySelector<HTMLElement>(".print-mockup-large");
+      if (!thumb || !large) continue;
+      on(thumb, () => {
+        const opening = large.hidden;
+        for (const other of rows) {
+          const otherLarge = other.querySelector<HTMLElement>(
+            ".print-mockup-large",
+          );
+          if (otherLarge) otherLarge.hidden = true;
+          other
+            .querySelector(".print-thumb")
+            ?.setAttribute("aria-expanded", "false");
+        }
+        large.hidden = !opening;
+        thumb.setAttribute("aria-expanded", String(opening));
+      });
+      host
+        .printQuote(item, row.dataset.product ?? "", country)
+        .then(
+          (result) => result,
+          () => null,
+        )
+        .then((result) => {
+          if (id === renderId) fillQuote(row, country, result);
+        });
+    }
+  }
+
+  host.printCountry(item).then((detected) => {
+    if (!detected) return;
+    if (!printOptionsFor(item, regionForCountry(detected)).length) return;
+    render(detected.toUpperCase());
+    btn.hidden = false;
+  });
+  on(btn, () => {
+    panel.hidden = !panel.hidden;
+    btn.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) {
+      host.trackEvent("print_panel_open", { category: item.category ?? null });
+    }
+  });
+}
+
 function buildTeaSourcesHtml(item: Item): string {
   // Only Tea-tier captions have grounding. A Basic-tier item deliberately
   // has no caption_tea and no claims, and must not sprout an empty source
@@ -456,6 +660,9 @@ function buildTeaSourcesHtml(item: Item): string {
     `<span class="tea-sources-label">${escapeHtml(t("detail.sources"))}</span>${sources
       .map((src) => {
         if (!src?.url) return "";
+        const book = teaBookSourceHtml(src);
+        // A claim whose source is the book itself needs only the book icon.
+        if (book && src.publication?.url === src.url) return book;
         // The tooltip carries the claim this link actually backs, plus the
         // host -- "show the source on hover" is only useful if it says
         // WHICH part of the caption it supports.
@@ -466,7 +673,7 @@ function buildTeaSourcesHtml(item: Item): string {
           'target="_blank" rel="noopener noreferrer" ' +
           `title="${escapeHtml(tip)}" ` +
           `aria-label="${escapeHtml(t("detail.sourceHost", { host }))}">` +
-          `${TEA_SOURCE_SVG}</a>`
+          `${TEA_SOURCE_SVG}</a>${book}`
         );
       })
       .join("")}</div>`
@@ -505,6 +712,8 @@ export class TranquiloDetailModal extends HTMLElement {
   // rather than a dot timeline, since shelves aren't bounded to a small
   // fixed count. No wraparound at the boundaries.
   private shelfItems: Item[] | null = null;
+  private singleItem: Item[] | null = null;
+  private detailInFlight = new Set<string>();
   private shelfIndex = 0;
   private shelfObserver: IntersectionObserver | null = null;
 
@@ -594,6 +803,7 @@ export class TranquiloDetailModal extends HTMLElement {
     this.requireApp().sampleArtworkColor(this.shelfItems[index], (tint) => {
       this.style.backgroundColor = tint || "";
     });
+    this.ensureDetail(index);
   }
 
   private observeShelfTrack(): void {
@@ -687,7 +897,7 @@ export class TranquiloDetailModal extends HTMLElement {
               item,
             )}</div>`
           : ""
-      }${buildCastSectionHtml(item)}<div class="rule"></div>` +
+      }${buildPaletteDotsHtml(item)}${buildCastSectionHtml(item)}<div class="rule"></div>` +
       `<div class="d-body">${
         // Labelled rows. metaRow() renders nothing (not an empty <div>)
         // when the value is missing.
@@ -709,7 +919,7 @@ export class TranquiloDetailModal extends HTMLElement {
         // Actions, not metadata: grouped after a divider (.detail-actions).
         // sourceLinkLabel() rather than an inline lookup, so this and the
         // lightbox's link can't drift into naming the institution two ways.
-      }<div class="detail-actions"><div class="detail-actions-row"><a class="source-link" href="${item.url}" target="_blank" rel="noopener"><span class="link-text">${escapeHtml(host.sourceLinkText(item))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>${citeButtonHtml(item)}</div>${citePanelHtml(item)}</div>` +
+      }<div class="detail-actions"><div class="detail-actions-row"><a class="source-link" href="${escapeHtml(item.url ?? "")}" target="_blank" rel="noopener"><span class="link-text">${escapeHtml(host.sourceLinkText(item))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>${citeButtonHtml()}<button class="btn-print" type="button" aria-expanded="false" hidden>${escapeHtml(t("detail.print.button"))}</button></div>${citePanelHtml(item)}<div class="print-panel" hidden></div></div>` +
       `</div>`
     );
   }
@@ -717,10 +927,11 @@ export class TranquiloDetailModal extends HTMLElement {
   private wireDetailContentInteractions(
     container: HTMLElement,
     item: Item,
+    rewireFrame = true,
   ): void {
     const host = this.requireApp();
     const dFrame = container.querySelector<HTMLElement>(".d-frame");
-    if (dFrame) {
+    if (dFrame && rewireFrame) {
       // Always rendered together by buildDetailContentHtml, so guaranteed
       // present whenever dFrame is.
       const dSkeleton = dFrame.querySelector(".art-skeleton") as HTMLElement;
@@ -734,14 +945,26 @@ export class TranquiloDetailModal extends HTMLElement {
         item,
         "display",
       );
-      on(dFrame, () => {
-        if (dImageState.isFailed()) dImageState.retry();
+      on(dFrame, (event) => {
+        if (event.target !== dImg && dImageState.isFailed()) {
+          dImageState.retry();
+        }
+      });
+      on(dImg, (event) => {
+        if (dFrame.classList.contains("nudity-gated")) return;
+        if (dImageState.isFailed()) {
+          dImageState.retry();
+          event.stopPropagation();
+          return;
+        }
+        host.openLightbox(item.img, item.title || t("common.untitled"), item);
       });
     }
     const shareBtn = container.querySelector<HTMLButtonElement>(".btn-share");
     if (shareBtn) on(shareBtn, () => host.shareItem(item));
     wireReportMenu(container, item, host);
     wireCite(container);
+    wirePrint(container, item, host);
 
     const storylineChipBtn =
       container.querySelector<HTMLButtonElement>(".storyline-chip");
@@ -773,7 +996,60 @@ export class TranquiloDetailModal extends HTMLElement {
         host.setArtistFilter(item.artist ?? "");
       });
     }
+    container.querySelectorAll<HTMLElement>(".palette-dot").forEach((dot) => {
+      const bucket = dot.dataset.bucket;
+      if (!bucket) return;
+      on(dot, () => {
+        this.openedFromShelves = false;
+        this.close();
+        host.applyPaletteFilter(bucket);
+      });
+    });
     wireCastSection(container);
+  }
+
+  // Fetches the curated text for the page at `index` and its neighbours,
+  // then re-renders each page that is still showing. The artwork frame is
+  // carried over untouched so its image does not reload or flicker.
+  private ensureDetail(index: number): void {
+    const items = this.shelfItems ?? this.singleItem;
+    if (!items) return;
+    for (const at of [index, index + 1, index - 1]) {
+      const item = items[at];
+      const page = this.trackEl.children[at] as HTMLElement | undefined;
+      if (!item || !page || item._detail) continue;
+      const key = `${item.source}:${item.id}`;
+      if (this.detailInFlight.has(key)) continue;
+      this.detailInFlight.add(key);
+      this.requireApp()
+        .fetchItemDetail(item)
+        .then((detail) => {
+          item.caption_tea = detail.caption_tea;
+          item.tea_voice_sources = detail.tea_voice_sources;
+          item.cast = detail.cast;
+          item.cast_context = detail.cast_context;
+          item.twist_story = detail.twist_story;
+          item.twist_source_url = detail.twist_source_url;
+          item.palette_buckets = detail.palette_buckets;
+          item._detail = true;
+          const inner = page.querySelector<HTMLElement>(".detail-modal-inner");
+          if (inner?.isConnected) this.refreshPage(inner, item);
+        })
+        .catch((err) => {
+          console.error("detail: curated text failed to load", err);
+        })
+        .finally(() => {
+          this.detailInFlight.delete(key);
+        });
+    }
+  }
+
+  private refreshPage(inner: HTMLElement, item: Item): void {
+    const frame = inner.querySelector<HTMLElement>(".d-frame");
+    inner.innerHTML = this.buildDetailContentHtml(item);
+    const fresh = inner.querySelector<HTMLElement>(".d-frame");
+    if (frame && fresh) fresh.replaceWith(frame);
+    this.wireDetailContentInteractions(inner, item, !frame);
   }
 
   private buildPage(item: Item): HTMLElement {
@@ -810,6 +1086,7 @@ export class TranquiloDetailModal extends HTMLElement {
 
     const browsingShelf = !!(shelfContext && shelfContext.items.length > 1);
     this.shelfItems = browsingShelf && shelfContext ? shelfContext.items : null;
+    this.singleItem = browsingShelf ? null : [item];
 
     this.trackEl.innerHTML = "";
     (browsingShelf && shelfContext ? shelfContext.items : [item]).forEach(
@@ -841,6 +1118,7 @@ export class TranquiloDetailModal extends HTMLElement {
       host.sampleArtworkColor(item, (tint) => {
         if (tint) this.style.backgroundColor = tint;
       });
+      this.ensureDetail(0);
     }
     host.pushOverlayHistoryState("detail");
   }
@@ -851,6 +1129,7 @@ export class TranquiloDetailModal extends HTMLElement {
     this.shelfObserver?.disconnect();
     this.shelfObserver = null;
     this.shelfItems = null;
+    this.singleItem = null;
     this.shelfIndex = 0;
     // Restore Discover if that's where this view came from -- shelvesMode
     // was only closed to make room for this panel, not because the user

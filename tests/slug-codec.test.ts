@@ -114,6 +114,36 @@ describe("slugFromLocation", () => {
   });
 });
 
+describe("category landing URLs", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    "/v/category-works-on-paper",
+    "/category/works-on-paper",
+    "/category/works-on-paper/",
+  ])("reads the category from %s", (pathname) => {
+    vi.stubGlobal("location", { pathname, hash: "" });
+    expect(new SlugCodec().categoryFromLocation()).toBe("Works on Paper");
+  });
+
+  it("does not treat /v/category-{slug} as an artwork slug", () => {
+    vi.stubGlobal("location", {
+      pathname: "/v/category-works-on-paper",
+      hash: "",
+    });
+    expect(new SlugCodec().slugFromLocation()).toBe("");
+  });
+
+  it("returns null for an unknown category or an artwork path", () => {
+    vi.stubGlobal("location", { pathname: "/v/category-nonsense", hash: "" });
+    expect(new SlugCodec().categoryFromLocation()).toBeNull();
+    vi.stubGlobal("location", { pathname: "/v/met-436572", hash: "" });
+    expect(new SlugCodec().categoryFromLocation()).toBeNull();
+  });
+});
+
 describe("storylineIdFromLocation", () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
@@ -129,5 +159,46 @@ describe("storylineIdFromLocation", () => {
     vi.stubGlobal("location", { pathname: "/index.html" });
     const codec = new SlugCodec();
     expect(codec.storylineIdFromLocation()).toBe("");
+  });
+});
+
+describe("shelfIdFromLocation", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads the /shelf/{id} path form", () => {
+    vi.stubGlobal("location", { pathname: "/shelf/pets-in-art" });
+    expect(new SlugCodec().shelfIdFromLocation()).toBe("pets-in-art");
+  });
+
+  it("returns an empty string off any other path", () => {
+    vi.stubGlobal("location", { pathname: "/s/el-greco-evolution" });
+    expect(new SlugCodec().shelfIdFromLocation()).toBe("");
+  });
+});
+
+describe("isDiscoverLocation", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("matches /discover with or without a trailing slash", () => {
+    vi.stubGlobal("location", { pathname: "/discover" });
+    expect(new SlugCodec().isDiscoverLocation()).toBe(true);
+    vi.stubGlobal("location", { pathname: "/discover/" });
+    expect(new SlugCodec().isDiscoverLocation()).toBe(true);
+  });
+
+  it("does not match other paths", () => {
+    for (const pathname of [
+      "/",
+      "/discovery",
+      "/discover/x",
+      "/shelf/discover",
+    ]) {
+      vi.stubGlobal("location", { pathname });
+      expect(new SlugCodec().isDiscoverLocation()).toBe(false);
+    }
   });
 });

@@ -25,10 +25,22 @@ import {
   rgbToHsl,
   shouldLogFailure,
   shouldSkipAutomaticLoad,
+  withRetryAttempt,
 } from "../logic/logic";
 import type { Item } from "../types/Item";
 import type { SetOfWorkIndexEntry } from "../types/SetOfWork";
 import type { StorylineIndexEntry } from "../types/Storyline";
+import { sameCuratedItem } from "./curatedEntries";
+
+// Each save button's redraw, so a change of saves store (signing in or
+// out) can update slides already on screen.
+const collectRefreshers = new WeakMap<Element, () => void>();
+
+export function refreshCollectButtons(root: ParentNode): void {
+  for (const btn of root.querySelectorAll(".btn-collect")) {
+    collectRefreshers.get(btn)?.();
+  }
+}
 
 // document.startViewTransition() isn't in this TS version's DOM lib yet
 // (Chromium-only browser API) -- a minimal local shape rather than `any`,
@@ -159,7 +171,7 @@ export function createSlideBuilder(
     // String() on both sides: storylines.js has literal number tokens;
     // item.id always comes back as a string from Postgres's native_id.
     storyline.items.forEach((si, i) => {
-      if (String(si.id) === String(item.id)) idx = i;
+      if (sameCuratedItem(si, item)) idx = i;
     });
     return t("slide.position", {
       index: idx + 1,
@@ -180,7 +192,7 @@ export function createSlideBuilder(
   ): string {
     let idx = -1;
     setOfWork.items.forEach((member, i) => {
-      if (String(member.id) === String(item.id)) idx = i;
+      if (sameCuratedItem(member, item)) idx = i;
     });
     return t("slide.setPosition", {
       index: idx + 1,
@@ -214,11 +226,33 @@ export function createSlideBuilder(
     frame.appendChild(overlay);
   }
 
-  // source:id known to have failed this session -- without this, switching
-  // category/search or reopening the detail modal rebuilds the <img> from
-  // scratch and re-triggers both a fresh analytics event and a fresh
-  // network request against a resource that doesn't recover on retry.
+  // source:id:tier already reported this page load -- dedups analytics and
+  // bounds them via IMAGE_FAILURE_REPORT_CAP.
   const reportedImageFailures = new Set<string>();
+  // Keys whose automatic loads are skipped until connectivity plausibly
+  // returns (online, or the tab becoming visible again). Without the skip, a
+  // category switch or detail-modal reopen re-requests a known-bad image;
+  // without the reset, a network blip on wake breaks the image for the
+  // rest of the session.
+  const skippedImageLoads = new Set<string>();
+  // Browsers can answer a re-set of the same failed src from the page's
+  // own memory cache, or queue it behind a stalled request, so every load
+  // after a failure gets a distinct URL.
+  const failedImageAttempts = new Map<string, number>();
+  const recoverableImages = new Set<() => void>();
+
+  function recoverFailedImages(): void {
+    skippedImageLoads.clear();
+    recoverableImages.forEach((recover) => {
+      recover();
+    });
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", recoverFailedImages);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") recoverFailedImages();
+    });
+  }
   // frame/detail-modal <img>s are always fresh elements; the lightbox's
   // is the one persistent, reused <img> across every open, which is why
   // its listeners need explicit cleanup below.
@@ -278,6 +312,8 @@ export function createSlideBuilder(
       // exempt: that's a click on a still-connected frame by definition.
       if (!isManualRetry && !img.isConnected) return;
       renderFailedUI();
+      skippedImageLoads.add(key);
+      failedImageAttempts.set(key, (failedImageAttempts.get(key) ?? 0) + 1);
       if (shouldLogFailure(key, isManualRetry, reportedImageFailures)) {
         reportedImageFailures.add(key);
         host.trackEvent("image_load_failed", {
@@ -300,11 +336,12 @@ export function createSlideBuilder(
       // single persistent element reused across every open.
       skeleton.hidden = true;
       reportedImageFailures.delete(key); // a later real success un-fails it for the rest of the session
+      skippedImageLoads.delete(key);
       onLoaded?.();
     }
 
     function startLoad(isManualRetry: boolean): void {
-      if (shouldSkipAutomaticLoad(key, isManualRetry, reportedImageFailures)) {
+      if (shouldSkipAutomaticLoad(key, isManualRetry, skippedImageLoads)) {
         renderFailedUI();
         return;
       }
@@ -317,8 +354,21 @@ export function createSlideBuilder(
         () => markFailed(isManualRetry, "timeout"),
         IMAGE_LOAD_TIMEOUT_MS,
       );
-      img.src = src;
+      // Visible slide first; pre-loaded neighbours yield.
+      const rect = frame.getBoundingClientRect();
+      img.fetchPriority =
+        rect.bottom > 0 && rect.top < window.innerHeight ? "high" : "low";
+      img.src = withRetryAttempt(src, failedImageAttempts.get(key) ?? 0);
     }
+
+    function recover(): void {
+      if (!frame.isConnected) {
+        recoverableImages.delete(recover);
+        return;
+      }
+      if (frame.classList.contains("failed")) startLoad(false);
+    }
+    recoverableImages.add(recover);
 
     // Removes any listeners a previous call attached to this same <img> --
     // a no-op for fresh feed/detail-modal images, but required for the
@@ -346,6 +396,7 @@ export function createSlideBuilder(
       isFailed: () => frame.classList.contains("failed"),
       retry: () => startLoad(true),
       cancel: () => {
+        recoverableImages.delete(recover);
         if (timeoutId) {
           clearTimeout(timeoutId);
           timeoutId = null;
@@ -467,16 +518,16 @@ export function createSlideBuilder(
     const artistLine = !item.artist
       ? ""
       : isNamedMaker(item.artist)
-        ? `<button type="button" class="artist" aria-label="${escapeHtml(t("filter.moreBy", { artist: item.artist }))}">${escapeHtml(item.artist)}</button>`
-        : `<span class="artist">${escapeHtml(item.artist)}</span>`;
+        ? `<button type="button" class="artist" aria-label="${escapeHtml(t("filter.moreBy", { artist: item.artist }))}"><span class="artist-text">${escapeHtml(item.artist)}</span></button>`
+        : `<span class="artist"><span class="artist-text">${escapeHtml(item.artist)}</span></span>`;
     const dateLine = item.date
-      ? `<span class="sep">&middot;</span>${escapeHtml(item.date)}`
+      ? `<span class="date"><span class="date-text">${escapeHtml(item.date)}</span></span>`
       : "";
 
     caption.innerHTML = `<div class="caption-inner">
 <div class="cat-label">${escapeHtml(facetLabel("category", item.category ?? ""))}</div>
-<h2 class="art-title"><button type="button" class="art-title-btn">${escapeHtml(item.title || t("common.untitled"))}</button></h2>
-<p class="art-meta">${artistLine}${dateLine}</p>
+<h2 class="art-title"><button type="button" class="art-title-btn"><span class="art-title-btn-text">${escapeHtml(item.title || t("common.untitled"))}</span></button></h2>
+<p class="art-meta"><span class="meta-row">${artistLine}${dateLine}</span></p>
 <p class="art-medium">${escapeHtml(item.medium || "")}</p>
 ${item.twist_category ? `<p class="twist-hook">${TWIST_SVG}<span>${escapeHtml(item.twist_hook || "")}</span></p>` : ""}
 ${storyline ? `<button class="storyline-chip" type="button">${STORYLINE_SVG}<span>${escapeHtml(t("slide.storylineChip", { position: storylinePositionLabel(item, storyline) }))}</span></button>` : ""}
@@ -528,6 +579,7 @@ ${setOfWork ? `<button class="set-of-works-chip" type="button">${SET_OF_WORKS_SV
       );
     }
     refreshCollectBtn();
+    collectRefreshers.set(collectBtn, refreshCollectBtn);
     collectBtn.addEventListener("click", () => {
       host.toggleCollect(item);
       refreshCollectBtn();

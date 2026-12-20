@@ -26,6 +26,8 @@ export const COLLECTION_SOURCES = [
   "wellcome",
   "nga",
   "tepapa",
+  "mia",
+  "aic",
   "tainacan",
 ];
 
@@ -96,6 +98,10 @@ export class CollectionStore {
     }
     localStorage.setItem(this.storageKey, JSON.stringify(coll));
     return nowCollected;
+  }
+
+  replaceAll(entries: string[]): void {
+    localStorage.setItem(this.storageKey, JSON.stringify(entries));
   }
 
   // Rewrites bare ids to source:native_id, using the catalogue to supply

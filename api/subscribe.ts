@@ -11,12 +11,21 @@
 //
 // Required env var: RESEND_API_KEY (shared with api/submit-collection.ts).
 
+import { randomUUID } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 
+import { getSql } from "../lib/db.ts";
 import { isValidEmail } from "../lib/is-valid-email.ts";
-import { redactEmails } from "../lib/redact.ts";
 import { requestLocale } from "../lib/request-locale.ts";
 import { reportError, reportProblem } from "../lib/sentry.ts";
+import {
+  rejectOverlongField,
+  rejectOversizedBody,
+  writeRateLimited,
+} from "../lib/write-guard.ts";
+
+const MAX_BODY_BYTES = 2048;
+const FIELD_MAX = { email: 254, source: 40, locale: 20 };
 
 const VALID_SOURCES: Record<string, boolean> = {
   pro_waitlist: true,
@@ -56,32 +65,53 @@ function getContact(apiKey: string, email: string) {
 // string the way create-contact accepts one -- handles both a plain
 // string and an object wrapper, falling back to "no history" (safe) if
 // neither shape matches.
-function extractPropertyStringValue(raw: any): string | null {
+function extractPropertyStringValue(raw: unknown): string | null {
   if (typeof raw === "string") return raw;
-  if (raw && typeof raw === "object" && typeof raw.value === "string")
+  if (
+    raw &&
+    typeof raw === "object" &&
+    "value" in raw &&
+    typeof raw.value === "string"
+  )
     return raw.value;
   return null;
 }
 
-async function mergedProperties(
+// `unsubscribed` is null for a first-time signup. For an existing contact
+// it's their current choice, which a signup must never undo -- otherwise
+// anyone could put an unsubscribed address back on the list.
+type MergedContact = {
+  properties: Record<string, string>;
+  unsubscribed: boolean | null;
+};
+
+async function mergedContact(
   apiKey: string,
   email: string,
   newSource: string,
   newLocale: string | null,
-): Promise<Record<string, string>> {
+): Promise<MergedContact> {
   const merged: Record<string, string> = { source: newSource };
   if (newLocale) merged.locale = newLocale;
 
   const getRes = await getContact(apiKey, email);
-  if (!getRes.ok) return merged;
+  if (getRes.status === 404) return { properties: merged, unsubscribed: null };
+  // Any other failure leaves us not knowing whether they unsubscribed, so
+  // write nothing rather than risk re-subscribing them.
+  if (!getRes.ok) {
+    throw new Error(`subscribe: contact lookup failed (${getRes.status})`);
+  }
   const data = await getRes.json();
+  // Anything but an explicit false counts as unsubscribed, so an
+  // unexpected response shape can't re-subscribe anyone.
+  const unsubscribed = data?.unsubscribed !== false;
 
   const rawExisting = data?.properties?.source;
   const existing = extractPropertyStringValue(rawExisting);
   if (rawExisting && existing === null) {
     console.warn(
       "subscribe: unrecognized properties.source shape, treating as no history",
-      JSON.stringify(rawExisting),
+      typeof rawExisting,
     );
   }
   if (existing) {
@@ -101,14 +131,10 @@ async function mergedProperties(
     );
     if (storedLocale) merged.locale = storedLocale;
   }
-  return merged;
+  return { properties: merged, unsubscribed };
 }
 
-function createContact(
-  apiKey: string,
-  email: string,
-  properties: Record<string, string>,
-) {
+function createContact(apiKey: string, email: string, contact: MergedContact) {
   return fetch("https://api.resend.com/contacts", {
     method: "POST",
     headers: {
@@ -117,8 +143,8 @@ function createContact(
     },
     body: JSON.stringify({
       email: email,
-      unsubscribed: false,
-      properties,
+      unsubscribed: contact.unsubscribed ?? false,
+      properties: contact.properties,
     }),
   });
 }
@@ -131,7 +157,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  const body = req.body || {};
+  if (rejectOversizedBody(res, req.body, MAX_BODY_BYTES)) return;
+
+  const requestId = randomUUID();
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  if (rejectOverlongField(res, body, FIELD_MAX)) return;
+  if (await writeRateLimited(getSql(), req, res, "subscribe")) return;
+
   const email = body.email;
   const source = body.source;
   const locale = requestLocale(body.locale);
@@ -166,10 +198,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  let properties: Record<string, string>, resendRes: any, errBody: any;
+  let contact: MergedContact, resendRes: Response, errBody: string;
   try {
-    properties = await mergedProperties(apiKey, email, source, locale);
-    resendRes = await createContact(apiKey, email, properties);
+    contact = await mergedContact(apiKey, email, source, locale);
+    resendRes = await createContact(apiKey, email, contact);
 
     if (!resendRes.ok) {
       errBody = await resendRes.text();
@@ -180,21 +212,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ) {
         // Creating a property that already exists is harmless, so create
         // every one this contact carries rather than parse which was missing.
-        for (const key of Object.keys(properties)) {
+        for (const key of Object.keys(contact.properties)) {
           await createStringProperty(apiKey, key);
         }
-        resendRes = await createContact(apiKey, email, properties);
+        resendRes = await createContact(apiKey, email, contact);
         if (!resendRes.ok) {
           errBody = await resendRes.text();
           console.error(
             "subscribe: retry after creating property still failed",
             resendRes.status,
-            errBody,
+            requestId,
           );
           await reportProblem(
             "subscribe.resend_failed",
             `subscribe: Resend refused the contact (${resendRes.status})`,
-            { status: resendRes.status, body: redactEmails(errBody), source },
+            { status: resendRes.status, requestId, source },
           );
           res.statusCode = 502;
           res.json({ error: "Couldn't subscribe right now" });
@@ -205,11 +237,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return;
       }
 
-      console.error("subscribe: Resend API error", resendRes.status, errBody);
+      console.error("subscribe: Resend API error", resendRes.status, requestId);
       await reportProblem(
         "subscribe.resend_failed",
         `subscribe: Resend refused the contact (${resendRes.status})`,
-        { status: resendRes.status, body: redactEmails(errBody), source },
+        { status: resendRes.status, requestId, source },
       );
       res.statusCode = 502;
       res.json({ error: "Couldn't subscribe right now" });

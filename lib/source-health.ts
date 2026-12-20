@@ -16,6 +16,7 @@
 // Lives in config.toml's [source_health] -- baked in at build time, never
 // read live.
 import { TRANQUILO_CONFIG } from "./config.generated.ts";
+import type { Sql } from "./db.ts";
 
 const DEGRADED_AFTER_CONSECUTIVE_FAILURES =
   TRANQUILO_CONFIG.source_health.degraded_after_consecutive_failures;
@@ -26,9 +27,8 @@ const DEGRADED_AFTER_CONSECUTIVE_FAILURES =
  * database and cannot accidentally write anything.
  *
  * Status precedence, most permanent first:
- *   held      a standing policy decision (the Wikimedia rate-limit hold). Not a
- *             health problem and must never be reported as one -- alerting on
- *             it would page someone daily about a decision we made.
+ *   held      a deliberate policy decision. Not a health problem and must
+ *             never be reported as one -- alerting on it would page daily.
  *   cooling   inside a Retry-After window the source itself asked for.
  *   degraded  N consecutive failures with no standing reason for them.
  *   healthy   everything else.
@@ -105,16 +105,16 @@ function healthAlerts(
 }
 
 /**
- * The set of sources under a standing hold, as a plain object for O(1) lookup.
+ * The set of held sources, as a plain object for O(1) lookup.
  *
  * Exists because server-side paths (health-check, api/og/[slug]) fetch
- * source images directly from the raw origin URL on their own schedule, bypassing the Wikimedia hold honoured elsewhere.
+ * source images directly from the raw origin URL on their own schedule, bypassing the held-source check honoured elsewhere.
  *
  * Fails CLOSED: if the holds cannot be read, every source is reported held --
  * losing a latency sample is trivial; breaking a hold commitment is not.
  */
 async function heldSourceSet(
-  sql: any,
+  sql: Sql | null,
   allSources?: string[] | null,
 ): Promise<Record<string, string>> {
   const closed: Record<string, string> = {};
@@ -123,9 +123,9 @@ async function heldSourceSet(
   });
   if (!sql) return closed;
   try {
-    const rows = await sql.query(
+    const rows = (await sql.query(
       "SELECT source, hold_reason FROM source_fetch_state WHERE hold_reason IS NOT NULL",
-    );
+    )) as { source: string; hold_reason: string }[];
     const held: Record<string, string> = {};
     for (let i = 0; i < rows.length; i++)
       held[rows[i].source] = rows[i].hold_reason;
@@ -135,13 +135,13 @@ async function heldSourceSet(
   }
 }
 
-async function loadSourceHealth(sql: any): Promise<SourceVerdict[]> {
+async function loadSourceHealth(sql: Sql | null): Promise<SourceVerdict[]> {
   if (!sql) return [];
   try {
-    const rows = await sql.query(
+    const rows = (await sql.query(
       "SELECT source, consecutive_failures, last_status, last_ok_at, " +
         "       hold_reason, blocked_until FROM source_fetch_state ORDER BY source",
-    );
+    )) as SourceHealthRow[];
     return classifySources(rows);
   } catch (_err) {
     return [];
@@ -157,7 +157,10 @@ async function loadSourceHealth(sql: any): Promise<SourceVerdict[]> {
  * every source's images directly -- this lets that probe count as the success
  * it actually is.
  */
-async function recordProbeSuccess(sql: any, source: string): Promise<void> {
+async function recordProbeSuccess(
+  sql: Sql | null,
+  source: string,
+): Promise<void> {
   if (!sql) return;
   try {
     await sql.query(

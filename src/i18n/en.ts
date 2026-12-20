@@ -23,12 +23,12 @@ export const en = {
   "feed.scrollHint": "scroll to explore",
 
   // Intro slide (src/feed/introSlides.ts). {works} is a rounded count like
-  // "10k+"; {count} is the number of sources.
+  // "10k+"; {count} is the number of museums.
   "intro.heading": "A calmer way to scroll.",
   "intro.tagline.one":
-    "Enjoy calm scrolling with {works} public-domain works across {count} source.",
+    "Enjoy calm scrolling with {works} public-domain works across {count} museum and more.",
   "intro.tagline.other":
-    "Enjoy calm scrolling with {works} public-domain works across {count} sources.",
+    "Enjoy calm scrolling with {works} public-domain works across {count} museums and more.",
   "intro.mission.title": "Mission",
   "intro.mission.body": "Open source & ad‑free.",
   "intro.mission.cta": "Get involved",
@@ -81,12 +81,17 @@ export const en = {
   // aria-label on a caption source icon; {host} is e.g. "metmuseum.org".
   "detail.sourceHost": "Source: {host}",
   "detail.sources": "Sources",
+  // aria-label on a caption's book icon; {title} is the book's title.
+  "detail.bookSource": "Book: {title}",
   "detail.twist": "The Twist",
   "detail.cast.title": "Meet the Cast",
   "detail.cast.possibly": "Possibly {name}",
   "detail.cast.noDetail": "No verified detail available yet.",
   "detail.fact.didYouKnow": "Did you know?",
   "detail.fact.basic": "Basic Information",
+  "detail.palette.find": "Find more art in {bucket}",
+  "detail.palette.tooltip":
+    "{bucket}: click to see all works with a {bucketLower} palette",
   "detail.meta.artist": "Artist",
   "detail.meta.created": "Created",
   "detail.meta.material": "Material",
@@ -108,6 +113,30 @@ export const en = {
   "detail.cite.copy": "Copy",
   "detail.cite.copied": "Copied",
   "detail.cite.failed": "Couldn't copy",
+  "detail.print.button": "Get a print",
+  "detail.print.soon": "Checkout is opening soon.",
+  "detail.print.shipTo": "Ship to",
+  "detail.print.priceLoading": "Getting price…",
+  "detail.print.priceUnavailable": "Price unavailable",
+  "detail.print.notAvailable": "Not available in {country}",
+  "detail.print.deliveryIncluded": "includes about {price} delivery",
+  "detail.print.deliveryDays": "{min}–{max} days",
+  "detail.print.approximate": "Delivery prices are approximate.",
+  "detail.print.importTax":
+    "The buyer is responsible for import taxes in Brazil.",
+  "detail.print.showMockup": "Show the {product} mock-up",
+  "detail.print.mockupNote":
+    "A preview. The printed colours and edges may differ slightly.",
+  "print.product.mini_print": "Mini print",
+  "print.product.poster": "Poster",
+  "print.product.framed": "Framed poster",
+  "print.product.tote": "Tote bag",
+  "print.product.mug": "Mug",
+  "print.size.mini_print": "13 × 18 cm",
+  "print.size.poster": "40 × 50 cm",
+  "print.size.framed": "40 × 50 cm",
+  "print.size.tote": "Natural cotton",
+  "print.size.mug": "325 ml (11 oz)",
   "detail.report.button": "Report a problem",
   "detail.report.image": "There's an issue with image",
   "detail.report.content": "There's an issue with content",
@@ -128,11 +157,15 @@ export const en = {
   "search.related": "Showing pieces related to “{concept}”",
   "search.results.one": "{count} result for “{query}”",
   "search.results.other": "{count} results for “{query}”",
+  "search.sourceLabel": "Source",
+  "search.allSources": "All sources",
+  "search.inSource": "in {source}",
   "search.noResults": "No results for “{query}.”",
   "search.didYouMean": "No results for “{query}.” Did you mean {suggestion}?",
 
   // Filter banner under the top bar.
   "filter.moreBy": "More by {artist}",
+  "filter.fromSource": "Works from {source}",
   "filter.collection": "{title} ({count})",
   "collection.toast.empty": "Nothing collected yet",
 
@@ -141,6 +174,12 @@ export const en = {
 
   // Shown when the catalogue fails to load (src/errorState.ts).
   "error.heading": "We’re having a problem right now, but we’ll be back soon.",
+  "error.rateLimited":
+    "We’re getting a lot of requests right now! Please wait a minute or two, then refresh to try again.",
+  "error.rateLimitedWait.one":
+    "We’re getting a lot of requests right now! Please wait about {count} minute, then refresh to try again.",
+  "error.rateLimitedWait.other":
+    "We’re getting a lot of requests right now! Please wait about {count} minutes, then refresh to try again.",
   "error.retry": "Try again",
   "error.home": "Back to Tranquilo",
 
@@ -161,6 +200,12 @@ export const en = {
     "Payment is handled by Stripe — Tranquilo never sees your card details. Amounts are shown in your own currency at checkout.",
   "support.once.note": "Choose your own amount",
 
+  // <tranquilo-patreon-link> on the Support and Thank-you pages.
+  "support.patreon.body":
+    "Prefer a membership? Join us on Patreon and follow along as Tranquilo grows.",
+  "support.patreon.join": "Join on Patreon",
+  "support.patreon.soon": "Patreon opens soon.",
+
   // Discover (shelves) mode.
   "shelves.home": "Tranquilo, back to the homepage",
   "shelves.title": "Discover",
@@ -169,6 +214,10 @@ export const en = {
   "shelves.storylines.subtitle": "Curated stories behind the art",
   "shelves.moods.title": "Shelves, Curated by Hand",
   "shelves.moods.subtitle": "Pick a mood and enjoy",
+  "shelf.close": "Close shelf",
+  "shelf.share": "Copy link to this shelf",
+  "shelf.works.one": "{count} work",
+  "shelf.works.other": "{count} works",
 
   // Storyline mode.
   "storyline.close": "Close storyline",
@@ -204,6 +253,16 @@ export const en = {
   // The language switcher's accessible name (top bar menu, page footer).
   "language.label": "Language",
 
+  // About page community section (vite-plugins/community-partial.mts).
+  // {handle} is a GitHub handle such as "@octocat".
+  "community.title": "Community",
+  "community.intro":
+    "Tranquilo is built in the open, with help from these people. Thank you.",
+  "community.contributors": "Contributors on GitHub",
+  "community.donors": "Supporters",
+  "community.patrons": "Patrons on Patreon",
+  "community.avatarAlt": "{handle} on GitHub",
+
   // Email sign-up forms on static pages (src/pages/*.ts).
   "form.joining": "Joining…",
   "form.error": "Something went wrong — please try again in a moment.",
@@ -231,6 +290,29 @@ export const en = {
   "newsletter.subscribe": "Subscribe",
   "newsletter.success": "You're on the list — look out for our next note.",
 
+  // The account dialog (TranquiloAccountModal.ts) and its toasts; the
+  // email field uses the form.* keys above.
+  "account.open": "Account",
+  "account.close": "Close",
+  "account.signIn.title": "Keep your saves",
+  "account.signIn.body":
+    "Sign in to keep your saved art across devices. We'll email you a link — no password.",
+  "account.signIn.submit": "Email me a link",
+  "account.signIn.sending": "Sending…",
+  "account.signIn.sent":
+    "Check your email for a sign-in link. It works once, for 15 minutes.",
+  "account.signIn.limited":
+    "Too many sign-in emails just now. Please try again later.",
+  "account.signedIn.title": "Your account",
+  "account.signedIn.as": "Signed in as {email}.",
+  "account.signOut": "Sign out",
+  "account.toast.signedIn": "You're signed in",
+  "account.toast.signedOut": "Signed out",
+  "account.toast.linkExpired":
+    "That sign-in link has expired or was already used",
+  "account.toast.full": "Your saves are full",
+  "account.toast.saveFailed": "Couldn't update your saves — please try again",
+
   // <tranquilo-topbar>
   "topbar.shareBanner.text": "Tranquilo is open source and volunteer-run.",
   "topbar.shareBanner.newsletter": "Get newsletter",
@@ -251,11 +333,11 @@ export const en = {
   "artistCard.wikipedia": "Read more on Wikipedia",
   "artistCard.wikidata": "View on Wikidata",
 
-  // Category chip row: the reset chip (its filter value stays "All"), the
-  // Storyline toggle, and the overflow menu button.
   "chips.all": "All",
-  "chips.storyline": "Storyline",
   "chips.more": "More",
+
+  "filters.palette": "Palette",
+  "filters.allPalettes": "All palettes",
 
   // Display labels for controlled-vocabulary values, keyed by facetKey()
   // (src/i18n/facets.ts) and rendered with facetLabel(). Every term in
@@ -274,6 +356,8 @@ export const en = {
   "facet.region.southeast-asia": "Southeast Asia",
   "facet.region.west-asia-middle-east": "West Asia & Middle East",
   "facet.region.africa": "Africa",
+  "facet.region.north-america": "North America",
+  "facet.region.latin-america-caribbean": "Latin America & Caribbean",
   "facet.region.americas": "Americas",
   "facet.region.oceania": "Oceania",
 
@@ -310,6 +394,10 @@ export const en = {
   "facet.subject_type.genre-scene": "Genre scene",
   "facet.subject_type.still-life": "Still life",
   "facet.subject_type.other": "Other",
+
+  // The templated caption shown when an item has no written one.
+  "caption.basic.untitled": "Untitled",
+  "caption.basic.by": "by {artist}",
 } as const;
 
 export type MessageKey = keyof typeof en;
