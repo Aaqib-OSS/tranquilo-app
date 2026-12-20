@@ -79,7 +79,7 @@ async function doList() {
   assertToken();
   const { list } = await import("@vercel/blob");
   const items: BlobManifestItem[] = [];
-  let cursor: any;
+  let cursor: string | undefined;
   do {
     const page = await list({ prefix: "img-cache/", cursor, limit: 1000 });
     for (const b of page.blobs) {
@@ -193,9 +193,9 @@ async function doUpload() {
     // only be computed here -- this is the "rename" step.
     const hash = objectKeys.contentHash(buf);
     const objectKey = objectKeys.objectKeyFor(
-      item.source,
-      item.id,
-      item.tier,
+      item.source as string,
+      item.id as string,
+      item.tier as string,
       hash,
     );
     planned++;

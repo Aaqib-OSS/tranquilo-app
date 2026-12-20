@@ -2,6 +2,7 @@
 // directly by every other module that needs it (app.ts included);
 // `vite build` bundles it into each page's output the same as any other
 // dependency.
+import type { HeroPoolEntry } from "../types/HeroPoolEntry";
 import type { Item } from "../types/Item";
 import type { Shelf } from "../types/Shelf";
 
@@ -37,6 +38,45 @@ export function isRealArtist(name: string | null | undefined): boolean {
   return !UNKNOWN_ARTIST_RE.test(String(name));
 }
 
+// A culture or period standing in for the maker: "Italian 16th Century",
+// "Chinese Qing Dynasty", "Florentine 15th Century, probably after a model
+// by ...". Many makers under one label, so it must not become a "More by"
+// button, an artist browse chip, or a same-artist adjacency.
+//
+// Anchored on purpose: the label must OPEN with one to four plain place
+// words and then the century, dynasty or period. A looser "contains a
+// century" test caught real people whose records give the century they were
+// active in ("Sheng Nian 盛年 (active 17th century)").
+//
+// Mirrors python's harmonize/attribution.py is_collective_attribution();
+// both test files check the same real names. Kept separate from
+// isRealArtist() because a citation or export can still name a culture as
+// the creator, which is how museums credit these works.
+const ORDINAL = String.raw`\d{1,2}(?:st|nd|rd|th)`;
+const COLLECTIVE_ATTRIBUTION_RE = new RegExp(
+  String.raw`^(?:(?!(?:active|master|follower|workshop|circle|attributed|traditionally)\b)` +
+    String.raw`[A-Za-zÀ-ÿ'/-]+\s+){1,4}` +
+    `(?:${ORDINAL}` +
+    String.raw`(?:\s*[/-]\s*` +
+    `${ORDINAL})?` +
+    String.raw`(?:\s+(?:or|and|to)\s+` +
+    `${ORDINAL})?` +
+    String.raw`\s+century|dynasty|period)\b`,
+  "i",
+);
+
+export function isCollectiveAttribution(
+  name: string | null | undefined,
+): boolean {
+  return !!name && COLLECTIVE_ATTRIBUTION_RE.test(String(name).trim());
+}
+
+// One identifiable maker: a real artist name that isn't a culture or period
+// label. What decides "More by", artist browse chips and same-artist spacing.
+export function isNamedMaker(name: string | null | undefined): boolean {
+  return isRealArtist(name) && !isCollectiveAttribution(name);
+}
+
 export function shuffled<T>(arr: readonly T[]): T[] {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {
@@ -63,7 +103,7 @@ export function declusterOrder<T extends Pick<Item, "artist" | "category">>(
 ): T[] {
   const a = arr.slice();
   function violates(x: T, y: T): boolean {
-    if (isRealArtist(x.artist) && x.artist === y.artist) return true;
+    if (isNamedMaker(x.artist) && x.artist === y.artist) return true;
     if (checkCategory && x.category === y.category) return true;
     return false;
   }
@@ -118,9 +158,9 @@ export const HERO_COUNT = 5;
 
 // Fisher-Yates on a copy. The pool is a module-level constant and shuffling it
 // in place would make every call depend on every call before it.
-function shuffleWith(arr: any, rand: any) {
+function shuffleWith<T>(arr: readonly T[], rand: () => number): T[] {
   const out = arr.slice();
-  let i: number, j: number, t: any;
+  let i: number, j: number, t: T;
   for (i = out.length - 1; i > 0; i--) {
     j = Math.floor(rand() * (i + 1));
     t = out[i];
@@ -135,25 +175,29 @@ function shuffleWith(arr: any, rand: any) {
 // opened on four paintings in a row would be a worse first impression.
 // Count wins over adjacency: when remaining candidates are all one medium,
 // returning fewer than `count` would silently shorten the opening.
-export function pickHeroes(pool: any, count: any, rand: any) {
+export function pickHeroes<T extends Pick<HeroPoolEntry, "media_type">>(
+  pool: readonly T[] | null | undefined,
+  count: number,
+  rand?: (() => number) | null,
+): T[] {
   if (!pool?.length) return [];
   const random = rand || Math.random;
   const shuffled = shuffleWith(pool, random);
   const wanted = Math.min(count, shuffled.length);
-  const picked = [];
-  let prev: any, idx: number, i: number;
+  const picked: T[] = [];
+  let prev: string | null | undefined, idx: number, i: number;
   while (picked.length < wanted) {
-    prev = picked.length ? picked[picked.length - 1].media_type : null;
+    prev = picked.length ? picked[picked.length - 1]?.media_type : null;
     idx = -1;
     for (i = 0; i < shuffled.length; i++) {
-      if (shuffled[i].media_type !== prev) {
+      if (shuffled[i]?.media_type !== prev) {
         idx = i;
         break;
       }
     }
     // Nothing left of a different medium: take the next one anyway.
     if (idx === -1) idx = 0;
-    picked.push(shuffled.splice(idx, 1)[0]);
+    picked.push(...shuffled.splice(idx, 1));
   }
   return picked;
 }
@@ -175,12 +219,15 @@ export const FEED_DEPTH_MILESTONES = [1, 5, 10, 25, 50, 100];
 // deep link can land at slide 25 without passing through 5 and 10, and
 // every milestone crossed is still true -- reporting only the highest
 // would make the funnel non-monotonic.
-export function feedDepthMilestones(slidesSeen: any, alreadyFired: any) {
+export function feedDepthMilestones(
+  slidesSeen: number,
+  alreadyFired?: number[] | null,
+): number[] {
   const fired = alreadyFired || [];
-  const out = [];
-  let i: number, m: any;
+  const out: number[] = [];
+  let i: number, m: number;
   for (i = 0; i < FEED_DEPTH_MILESTONES.length; i++) {
-    m = FEED_DEPTH_MILESTONES[i];
+    m = FEED_DEPTH_MILESTONES[i] as number;
     if (slidesSeen >= m && fired.indexOf(m) === -1) out.push(m);
   }
   return out;
@@ -403,6 +450,14 @@ export function matchesQuery(item: Item, rawQuery: string): boolean {
   if (matchesTimeframe(q, item._century)) return true;
   if (item.date && normalizeForSearch(item.date).indexOf(q) !== -1) return true;
   if (item.bio && normalizeForSearch(item.bio).indexOf(q) !== -1) return true;
+  // The place of production -- for an anonymous object, often the only
+  // geographic word in the record. Same field search_text gained in
+  // sql/043_items_search_place_of_origin.sql.
+  if (
+    item.place_of_origin &&
+    normalizeForSearch(item.place_of_origin).indexOf(q) !== -1
+  )
+    return true;
   return false;
 }
 
@@ -518,6 +573,11 @@ export function shouldLogFailure(
   return isManualRetry || !reportedFailures.has(key);
 }
 
+export function withRetryAttempt(src: string, attempt: number): string {
+  if (attempt <= 0) return src;
+  return `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}`;
+}
+
 export function shouldSkipAutomaticLoad(
   key: string,
   isManualRetry: boolean,
@@ -577,7 +637,7 @@ export function recycleDelta(
 // since "10k+" at 9,914 items would advertise works we don't have; the "+"
 // carries the rest honestly. Below 1,000 it prints the exact number, since
 // rounding "847" to "0k+" loses everything and gains nothing.
-export function roundedWorkCount(n: any) {
+export function roundedWorkCount(n: unknown) {
   const count = Math.floor(Number(n));
   if (!Number.isFinite(count) || count <= 0) return "0";
   if (count < 1000) return String(count);

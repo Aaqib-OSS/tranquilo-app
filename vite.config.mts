@@ -1,8 +1,23 @@
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
+import { TRANSLATED_PAGES } from "./src/i18n/pages.ts";
 import baseTemplate from "./vite-plugins/base-template.mts";
+import bootPreload from "./vite-plugins/boot-preload.mts";
+import communityPartial from "./vite-plugins/community-partial.mts";
 import headPartial from "./vite-plugins/head-partial.mts";
+import imgCdnPreconnect from "./vite-plugins/img-cdn-preconnect.mts";
 import pageChromePartial from "./vite-plugins/page-chrome-partial.mts";
+
+// Translated static pages (pages/<locale>/<file>), one build input each,
+// from the same registry the layout's nav and the app's page links use.
+const translatedPageInputs = Object.fromEntries(
+  Object.entries(TRANSLATED_PAGES).flatMap(([locale, files]) =>
+    files.map((file) => [
+      `${locale}/${file.replace(/\.html$/, "")}`,
+      resolve(import.meta.dirname, "pages", locale, file),
+    ]),
+  ),
+);
 
 // Multi-page build: index.html + every static page under pages/. No
 // framework plugins -- Vite here is a dev server + a `vite build` step, not
@@ -23,7 +38,10 @@ export default defineConfig({
   plugins: [
     baseTemplate(import.meta.dirname),
     headPartial(import.meta.dirname),
+    imgCdnPreconnect(),
+    bootPreload(import.meta.dirname),
     pageChromePartial(import.meta.dirname),
+    communityPartial(import.meta.dirname),
   ],
   build: {
     outDir: "dist",
@@ -35,14 +53,15 @@ export default defineConfig({
         // any unmatched path with a real 404 status, no rewrite needed.
         notFound: resolve(import.meta.dirname, "404.html"),
         about: resolve(import.meta.dirname, "pages/about.html"),
+        curator: resolve(import.meta.dirname, "pages/curator.html"),
         getInvolved: resolve(import.meta.dirname, "pages/get-involved.html"),
         feedback: resolve(import.meta.dirname, "pages/feedback.html"),
         privacy: resolve(import.meta.dirname, "pages/privacy.html"),
-        pro: resolve(import.meta.dirname, "pages/pro.html"),
         submit: resolve(import.meta.dirname, "pages/submit.html"),
         support: resolve(import.meta.dirname, "pages/support.html"),
         terms: resolve(import.meta.dirname, "pages/terms.html"),
         thankYou: resolve(import.meta.dirname, "pages/thank-you.html"),
+        ...translatedPageInputs,
       },
     },
   },

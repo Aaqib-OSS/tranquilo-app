@@ -31,10 +31,12 @@
  * about a decision we made), a Retry-After cooldown (the guard
  * working, self-clearing), and an empty bucket nobody is requesting
  * (not a problem, just quiet). */
-async function checkTokenBuckets(sql: any): Promise<string[]> {
+async function checkTokenBuckets(
+  sql: QuerySql | null | undefined,
+): Promise<string[]> {
   if (!sql) return [];
   try {
-    const rows = await sql.query(
+    const rows = (await sql.query(
       "SELECT s.source, s.tokens, s.refill_per_sec, " +
         "       COALESCE(a.attempts, 0) AS attempts " +
         "  FROM source_fetch_state s " +
@@ -46,9 +48,14 @@ async function checkTokenBuckets(sql: any): Promise<string[]> {
         "   AND s.tokens < 1 " +
         "   AND COALESCE(a.attempts, 0) >= $1",
       [TOKEN_STARVATION_MIN_ATTEMPTS],
-    );
+    )) as {
+      source: string;
+      tokens: string | number;
+      refill_per_sec: number | string;
+      attempts: number | string;
+    }[];
     return rows.map(
-      (r: any) =>
+      (r) =>
         `Image source '${r.source}' has an empty fetch budget (${Number(
           r.tokens,
         ).toFixed(1)} tokens, refilling at ${
@@ -62,27 +69,40 @@ async function checkTokenBuckets(sql: any): Promise<string[]> {
   }
 }
 
-/* Keys we keep requesting and keep not holding -- either evicted and
- * re-requested in a loop, or admitted and failing to store. Either
- * way, the origin cost is paid repeatedly for nothing. The `requests`
- * floor excludes ordinary one-off traffic, which is the common case. */
-async function checkEvictionThrash(sql: any): Promise<string[]> {
+/* Keys we keep requesting and keep not holding -- admitted and failing
+ * to store, so the origin cost is paid repeatedly for nothing. (This
+ * used to cover eviction thrash too; nothing evicts objects any more.)
+ *
+ * The `requests` floor excludes ordinary one-off traffic, which is the
+ * common case. The `last_seen` window keeps this about the store as it
+ * is NOW: unwindowed, individually-explained misses (an oversized scan,
+ * one visitor reloading a lightbox) accumulated for months and crossed
+ * the key threshold while every source was storing normally. Held
+ * sources are excluded for the same reason checkTokenBuckets() excludes
+ * them -- unstored by decision, not by failure. */
+async function checkEvictionThrash(
+  sql: QuerySql | null | undefined,
+): Promise<string[]> {
   if (!sql) return [];
   try {
-    const rows = await sql.query(
-      "SELECT count(*)::int AS n FROM img_cache_entries " +
-        " WHERE bytes IS NULL AND requests >= $1",
-      [THRASH_MIN_REQUESTS],
-    );
+    const rows = (await sql.query(
+      "SELECT count(*)::int AS n FROM img_cache_entries e " +
+        " WHERE e.bytes IS NULL AND e.requests >= $1 " +
+        "   AND e.last_seen >= now() - make_interval(days => $2) " +
+        "   AND NOT EXISTS (SELECT 1 FROM source_fetch_state s " +
+        "                    WHERE s.source = e.source AND s.hold_reason IS NOT NULL)",
+      [THRASH_MIN_REQUESTS, THRASH_WINDOW_DAYS],
+    )) as { n: number | string }[];
     const n = rows.length ? Number(rows[0].n) : 0;
     if (n < THRASH_MIN_KEYS) return [];
     return [
-      `${n} cached images have been requested at least ${
+      `${n} cached images were each requested at least ${
         THRASH_MIN_REQUESTS
-      } times each and are still not stored. That is ` +
-        `eviction thrash or a failing store: we are paying the origin cost ` +
-        `repeatedly and keeping nothing. Usually means the storage budget is ` +
-        `too small or the pin set too large.`,
+      } times in the last ${THRASH_WINDOW_DAYS} days and are still not ` +
+        `stored, from sources that are not on hold. The store looks like ` +
+        `it is failing: we are paying the origin cost repeatedly and ` +
+        `keeping nothing. Check S3 credentials, bucket and region, and ` +
+        `Sentry for s3-put-failed.`,
     ];
   } catch (_err) {
     return [];
@@ -92,20 +112,21 @@ async function checkEvictionThrash(sql: any): Promise<string[]> {
 /* Safety net for anything the real-time 429 alert missed (a function
  * that died before Sentry flushed, or its own once-per-window guard
  * suppressing a repeat). */
-async function checkRateLimits(sql: any): Promise<string[]> {
+async function checkRateLimits(
+  sql: QuerySql | null | undefined,
+): Promise<string[]> {
   if (!sql) return [];
   try {
     // The last COMPLETE day, not a rolling window -- img_cache_stats
     // is day-granular, so a rolling window would report each 429 twice.
-    const rows = await sql.query(
+    const rows = (await sql.query(
       "SELECT source, SUM(origin_429)::int AS n FROM img_cache_stats " +
         " WHERE day = CURRENT_DATE - 1 GROUP BY source HAVING SUM(origin_429) > 0",
-    );
+    )) as { source: string; n: number }[];
     return rows.map(
-      (r: any) =>
+      (r) =>
         `Image source '${r.source}' returned ${r.n} rate-limit ` +
-        `(429) response(s) yesterday. This is the failure mode that ` +
-        `produced the Wikimedia rate-limit hold -- check the per-host budgets before ` +
+        `(429) response(s) yesterday. Check the per-host budgets before ` +
         `it becomes a block.`,
     );
   } catch (_err) {
@@ -119,19 +140,21 @@ async function checkRateLimits(sql: any): Promise<string[]> {
  * stampede). Everything else means a budget, cooldown, failing origin
  * or tripped breaker. Same last-complete-day reasoning as
  * checkRateLimits(). */
-async function checkShedReasons(sql: any): Promise<string[]> {
+async function checkShedReasons(
+  sql: QuerySql | null | undefined,
+): Promise<string[]> {
   if (!sql) return [];
   try {
-    const rows = await sql.query(
+    const rows = (await sql.query(
       "SELECT source, reason, SUM(n)::int AS n FROM img_shed_stats " +
         " WHERE day = CURRENT_DATE - 1 " +
         "   AND reason NOT IN ('not-admitted', 'in-flight') " +
         " GROUP BY source, reason HAVING SUM(n) >= $1 " +
         " ORDER BY SUM(n) DESC",
       [SHED_REASON_MIN],
-    );
+    )) as { source: string; reason: string; n: number }[];
     return rows.map(
-      (r: any) =>
+      (r) =>
         `Image source '${r.source}' shed ${r.n} request(s) ` +
         `yesterday for reason '${r.reason}' -- not admission control. ` +
         `Its cache is not filling for a reason worth understanding: every one ` +
@@ -145,6 +168,7 @@ async function checkShedReasons(sql: any): Promise<string[]> {
 // Thresholds live in config.toml's [img_cache_alerts] -- baked in at
 // build time, never read live.
 import { TRANQUILO_CONFIG } from "./config.generated.ts";
+import type { QuerySql } from "./img-store.ts";
 
 const SHED_REASON_MIN = TRANQUILO_CONFIG.img_cache_alerts.shed_reason_min;
 const TOKEN_STARVATION_MIN_ATTEMPTS =
@@ -152,6 +176,7 @@ const TOKEN_STARVATION_MIN_ATTEMPTS =
 const THRASH_MIN_REQUESTS =
   TRANQUILO_CONFIG.img_cache_alerts.thrash_min_requests;
 const THRASH_MIN_KEYS = TRANQUILO_CONFIG.img_cache_alerts.thrash_min_keys;
+const THRASH_WINDOW_DAYS = TRANQUILO_CONFIG.img_cache_alerts.thrash_window_days;
 
 export {
   checkEvictionThrash,
@@ -161,5 +186,6 @@ export {
   SHED_REASON_MIN,
   THRASH_MIN_KEYS,
   THRASH_MIN_REQUESTS,
+  THRASH_WINDOW_DAYS,
   TOKEN_STARVATION_MIN_ATTEMPTS,
 };

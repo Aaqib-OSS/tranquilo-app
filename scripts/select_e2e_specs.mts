@@ -28,7 +28,11 @@ const GROUPS: Record<string, string[]> = {
     "topbar-icon-cluster.spec.mts",
     "discover-home-link.spec.mts",
   ],
-  search: ["search-filter.spec.mts", "search-status-in-header.spec.mts"],
+  search: [
+    "search-filter.spec.mts",
+    "search-status-in-header.spec.mts",
+    "filter-dropdowns.spec.mts",
+  ],
   collection: [
     "collection-keys.spec.mts",
     "collect-export.spec.mts",
@@ -48,6 +52,8 @@ const GROUPS: Record<string, string[]> = {
     "smoke.spec.mts",
     "urls.spec.mts",
     "image-failure.spec.mts",
+    "scroll-hint.spec.mts",
+    "visual-metadata.spec.mts",
   ],
   lightbox: ["lightbox-source-link.spec.mts", "link-underlines.spec.mts"],
   detail: ["ai-disclosure.spec.mts", "tea-sources.spec.mts"],
@@ -58,6 +64,7 @@ const GROUPS: Record<string, string[]> = {
     "feedback-page.spec.mts",
   ],
   misc: ["share.spec.mts", "no-analytics.spec.mts"],
+  i18n: ["i18n.spec.mts"],
 };
 
 // Ordered path -> group(s) rules, checked with String.prototype.startsWith.
@@ -126,6 +133,8 @@ const RUN_EVERYTHING_PREFIXES = [
   "src/app.ts",
   "src/logic/logic.ts",
   "src/utils/on.ts",
+  // Every converted component reads its text through here.
+  "src/i18n/",
   "src/types/Item.ts",
   "tests/e2e/harness.mts",
   "css/style.css",

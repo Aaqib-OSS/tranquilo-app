@@ -13,9 +13,8 @@
 // Pacing comes from host_fetch_state.refill_per_sec -- the same sanctioned
 // rate visitors share, with a floor so a capacity edit meant for visitor
 // bursts can't turn this into a fast crawl. Commons is refused in code,
-// since the Wikimedia rate-limit hold is still in force and a loop whose
-// whole purpose is fetching images is the easiest way to breach it by
-// accident.
+// since a loop whose whole purpose is fetching images is the easiest
+// way to hit it by accident.
 //
 //   node scripts/warm_image_cache.mts                      # dry run, all sources
 //   node scripts/warm_image_cache.mts --source met --limit 50
@@ -32,6 +31,7 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { sourcesToWarm, warmBatch } from "../lib/img-warm.ts";
+import { opt as readOpt } from "./lib/cli-opt.mts";
 
 export * from "../lib/img-warm.ts";
 
@@ -69,19 +69,18 @@ async function runCli() {
     pathToFileURL(path.join(ROOT, "lib/img-store.ts")).href
   );
   const s3 = await import(pathToFileURL(path.join(ROOT, "lib/img-s3.ts")).href);
-  const identity = await import(
-    pathToFileURL(path.join(ROOT, "lib/source-identity.ts")).href
-  );
 
   const args = process.argv.slice(2);
-  const opt = (name: any, fallback: any) => {
-    const i = args.indexOf(`--${name}`);
-    return i === -1 ? fallback : args[i + 1];
-  };
+  const opt = <T,>(name: string, fallback: T): string | T =>
+    readOpt(args, name, fallback);
   const COMMIT = args.includes("--commit");
   const SOURCE = opt("source", null);
   const TIER = opt("tier", "display");
-  const LIMIT = Number(opt("limit", 0)) || null;
+  if (TIER !== "display" && TIER !== "lightbox") {
+    console.error(`--tier must be "display" or "lightbox", got: ${TIER}`);
+    process.exit(1);
+  }
+  const LIMIT = Number(opt("limit", "0")) || null;
 
   const sql = neon(process.env.DATABASE_URL!);
   let stopping = false;
@@ -106,7 +105,7 @@ async function runCli() {
     sources,
     limit: LIMIT,
     commit: COMMIT,
-    deps: { proxy, objectKey, store, s3, identity },
+    deps: { proxy, objectKey, store, s3 },
     shouldStop: () => stopping,
     onProgress: (line) => console.log(line),
   })
@@ -119,8 +118,8 @@ async function runCli() {
           console.log("first 3:", result.firstThree.join(", "));
       }
     })
-    .catch((e: any) => {
-      console.error("FATAL", e?.message || e);
+    .catch((e: unknown) => {
+      console.error("FATAL", e instanceof Error ? e.message : e);
       process.exit(1);
     });
 }

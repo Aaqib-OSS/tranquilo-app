@@ -1,4 +1,4 @@
-// The top bar (wordmark, music/search/discover/collection toggles, the
+// The top bar (wordmark, the search/discover/collection/music button group, the
 // category chip row and its overflow menu, and the filter banner), as a
 // native custom element.
 //
@@ -18,42 +18,111 @@
 // build output filenames, so a string literal in a template can't resolve
 // once bundled. This gives the real, current URL either way.
 import tranquiloFlowerVioletUrl from "../../assets/tranquilo-flower-violet.svg";
+import { accountsEnabled } from "../app/accountsFlag";
+import type { ArtistProfile } from "../data/artist-profiles";
+import {
+  currentLocale,
+  facetLabel,
+  pagePath,
+  setLocale,
+  switcherLocales,
+  t,
+  tn,
+} from "../i18n/index";
 import type { ITopbarHost } from "../types/ITopbarHost";
 import { on } from "../utils/on";
 
-const TOPBAR_MARKUP = `
+// Duplicated rather than imported from app.ts/slideBuilder.ts: small,
+// fully static, cheaper to copy once than to add an import for -- same
+// call TranquiloDetailModal.ts already made for its own copy.
+function escapeHtml(str: unknown): string {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// Built when the element mounts (not at module load) and escaped on the way
+// in: text comes from src/i18n, and translations are contributed text that
+// must never be parsed as markup. The icon buttons repeat their label as a
+// title so a pointer user gets a hover tooltip; the collection button's
+// aria-label later gains a count (setCollectionCount), its title doesn't.
+const h = (s: string) => escapeHtml(s);
+const topbarMarkup = () => `
 <div class="share-banner" id="shareBanner" style="display:none;">
-  <span>Tranquilo is open source and volunteer-run.</span>
+  <span>${h(t("topbar.shareBanner.text"))}</span>
   <div class="share-banner-actions">
-    <button id="shareBannerNewsletter" type="button" data-open-newsletter><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 6-10 7L2 6"></path></svg>Get newsletter</button>
-    <a id="shareBannerInvolved" href="/pages/get-involved.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>Get involved</a>
-    <button id="shareBannerClose" type="button" aria-label="Dismiss">&times;</button>
+    <button id="shareBannerNewsletter" type="button" data-open-newsletter><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 6-10 7L2 6"></path></svg>${h(t("topbar.shareBanner.newsletter"))}</button>
+    <a id="shareBannerInvolved" href="${pagePath("get-involved.html")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>${h(t("topbar.shareBanner.involved"))}</a>
+    <button id="shareBannerClose" type="button" aria-label="${h(t("topbar.shareBanner.dismiss"))}">&times;</button>
   </div>
 </div>
 <div class="topbar-row1">
-  <a class="wordmark" href="/" aria-label="Tranquilo, back to the top"><img class="wordmark-mark" src="${tranquiloFlowerVioletUrl}" alt="" width="30" height="41" aria-hidden="true"><span>Tranquilo</span></a>
-  <div class="topbar-icons">
-    <button class="music-toggle" id="musicToggle" type="button" aria-pressed="false" aria-label="Toggle music">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
-    </button>
-    <button class="search-toggle" id="searchToggle" type="button" aria-label="Search">
+  <a class="wordmark" href="/" aria-label="${h(t("topbar.home"))}"><img class="wordmark-mark" src="${tranquiloFlowerVioletUrl}" alt="" width="30" height="41" aria-hidden="true"><span>Tranquilo</span></a>
+  <div class="topbar-icons" role="group">
+    <button class="search-toggle" id="searchToggle" type="button" aria-label="${h(t("topbar.search"))}" title="${h(t("topbar.search"))}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
     </button>
-    <button class="discover-toggle" id="discoverToggle" type="button" aria-label="Discover shelves">
+    <button class="discover-toggle" id="discoverToggle" type="button" aria-label="${h(t("topbar.discover"))}" title="${h(t("topbar.discover"))}">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
     </button>
-    <button class="collection-toggle" id="collectionToggle" type="button" aria-label="My Collection">
+    <button class="collection-toggle" id="collectionToggle" type="button" aria-label="${h(t("topbar.collection.label"))}" title="${h(t("topbar.collection.label"))}">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg><span class="collection-count" id="collectionCount" aria-hidden="true"></span>
     </button>
+    <button class="music-toggle" id="musicToggle" type="button" aria-pressed="false" aria-label="${h(t("topbar.music"))}" title="${h(t("topbar.music"))}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+    </button>${accountToggleMarkup()}${languageToggleMarkup()}
   </div>
 </div>
 <nav class="chips" id="chips"></nav>
 <div class="filter-banner" id="filterBanner" style="display:none;">
-  <span id="filterBannerLabel"></span>
-  <button id="filterBannerExport" type="button" style="display:none;">Export</button>
-  <button id="filterBannerClear" type="button">Show all &times;</button>
+  <span class="filter-banner-pill">
+    <span id="filterBannerLabel"></span>
+    <button id="filterBannerClear" type="button" aria-label="${h(t("topbar.filter.clear"))}">&times;</button>
+  </span>
+  <button id="filterBannerExport" type="button" style="display:none;">${h(t("topbar.filter.export"))}</button>
 </div>
+<div class="filter-banner-card" id="filterBannerCard" style="display:none;"></div>
 `;
+
+// Opens TranquiloAccountModal.ts through its delegated [data-open-account]
+// listener; absent while accounts are switched off (see accountsFlag.ts).
+function accountToggleMarkup(): string {
+  if (!accountsEnabled()) return "";
+  const name = h(t("account.open"));
+  return `
+    <button class="account-toggle" id="accountToggle" type="button" data-open-account aria-label="${name}" title="${name}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+    </button>`;
+}
+
+// The language switcher's globe closes the icon group. Icon-only, like its
+// neighbours, so a longer translation can't push the top bar onto another
+// line on a phone; the menu lists languages by their own names (never
+// flags, which name countries), so it grows to any number of them. Not
+// rendered at all when there is nothing to switch to -- see
+// switcherLocales() for which languages appear.
+function languageToggleMarkup(): string {
+  if (switcherLocales().length < 2) return "";
+  const name = h(t("language.label"));
+  return `
+    <button class="language-toggle" id="languageToggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="languageMenu" aria-label="${name}" title="${name}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+    </button>`;
+}
+
+// Text already on screen was drawn in the old language and components
+// don't re-render on a locale change, so a switch reloads the page.
+// ?lang= is dropped first: on a preview link it would otherwise win again
+// on the reload and undo the choice just made.
+function switchLanguage(code: string): void {
+  setLocale(code);
+  const url = new URL(location.href);
+  url.searchParams.delete("lang");
+  history.replaceState(history.state, "", url);
+  location.reload();
+}
 
 export class TranquiloTopbar extends HTMLElement {
   app: ITopbarHost | null = null;
@@ -63,6 +132,7 @@ export class TranquiloTopbar extends HTMLElement {
   private filterBannerEl!: HTMLElement;
   private filterBannerLabelEl!: HTMLElement;
   private filterBannerExportEl!: HTMLButtonElement;
+  private filterBannerCardEl!: HTMLElement;
   private musicToggleEl!: HTMLButtonElement;
   private searchToggleEl!: HTMLButtonElement;
   private collectionToggleEl!: HTMLButtonElement;
@@ -75,10 +145,12 @@ export class TranquiloTopbar extends HTMLElement {
   private chipsMoreBtn: HTMLButtonElement | null = null;
   private chipsMoreMenu: HTMLDivElement | null = null;
   private chipsReflowTimer: ReturnType<typeof setTimeout> | null = null;
+  private paletteTrigger: HTMLButtonElement | null = null;
+  private paletteMenu: HTMLDivElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private filterBannerResizeObserver: ResizeObserver | null = null;
 
-  // Throws a clear error instead of a silent null if TOPBAR_MARKUP and a
+  // Throws a clear error instead of a silent null if topbarMarkup() and a
   // selector below ever drift apart.
   private requireEl<T extends Element>(selector: string): T {
     const el = this.querySelector<T>(selector);
@@ -97,7 +169,7 @@ export class TranquiloTopbar extends HTMLElement {
     if (this.getAttribute("data-topbar-mounted") === "1") return;
     this.setAttribute("data-topbar-mounted", "1");
 
-    this.innerHTML = TOPBAR_MARKUP;
+    this.innerHTML = topbarMarkup();
     this.chipsEl = this.requireEl<HTMLElement>("#chips");
     this.shareBannerEl = this.requireEl<HTMLElement>("#shareBanner");
     const shareBannerNewsletterEl = this.requireEl<HTMLButtonElement>(
@@ -114,6 +186,7 @@ export class TranquiloTopbar extends HTMLElement {
     this.filterBannerExportEl = this.requireEl<HTMLButtonElement>(
       "#filterBannerExport",
     );
+    this.filterBannerCardEl = this.requireEl<HTMLElement>("#filterBannerCard");
     this.musicToggleEl = this.requireEl<HTMLButtonElement>("#musicToggle");
     this.searchToggleEl = this.requireEl<HTMLButtonElement>("#searchToggle");
     this.collectionToggleEl =
@@ -124,6 +197,7 @@ export class TranquiloTopbar extends HTMLElement {
     const filterBannerClearEl =
       this.requireEl<HTMLButtonElement>("#filterBannerClear");
 
+    this.setUpLanguageMenu();
     on(this.musicToggleEl, () => this.app?.onMusicToggle());
     on(this.searchToggleEl, () => this.app?.onSearchToggle());
     on(discoverToggleEl, () => this.app?.onDiscoverToggle());
@@ -168,16 +242,15 @@ export class TranquiloTopbar extends HTMLElement {
     // Same pattern for --filter-banner-h: the banner can wrap to a second
     // line on a narrow viewport with a long label, so it stays
     // measurement-driven for its whole life, not just when it appears.
+    // Observes both #filterBanner and #filterBannerCard (a sibling, not a
+    // child -- see updateFilterBannerHeight()'s own comment on why) so the
+    // feed push accounts for the card's height too, not just the row's.
     if (typeof ResizeObserver !== "undefined") {
-      this.filterBannerResizeObserver = new ResizeObserver(() => {
-        if (this.filterBannerEl.style.display !== "none") {
-          document.documentElement.style.setProperty(
-            "--filter-banner-h",
-            `${this.filterBannerEl.offsetHeight}px`,
-          );
-        }
-      });
+      this.filterBannerResizeObserver = new ResizeObserver(() =>
+        this.updateFilterBannerHeight(),
+      );
       this.filterBannerResizeObserver.observe(this.filterBannerEl);
+      this.filterBannerResizeObserver.observe(this.filterBannerCardEl);
     }
 
     on(window, "resize", () => {
@@ -185,8 +258,90 @@ export class TranquiloTopbar extends HTMLElement {
       this.chipsReflowTimer = setTimeout(() => {
         this.reflowChips();
         this.positionChipsMenu();
+        this.positionPaletteMenu();
       }, 120);
     });
+  }
+
+  // ---- Language menu ----
+
+  // Appended to the host rather than inside .topbar-icons, which clips its
+  // overflow -- same reason the chips' More menu lives here.
+  private setUpLanguageMenu(): void {
+    const toggle = this.querySelector<HTMLButtonElement>("#languageToggle");
+    if (!toggle) return;
+    // Not <html lang>: this runs while modules are still evaluating, which
+    // can be before startup has set it.
+    const current = currentLocale();
+    const menu = document.createElement("div");
+    menu.id = "languageMenu";
+    menu.hidden = true;
+    menu.setAttribute("aria-label", t("language.label"));
+    for (const { code, nativeName } of switcherLocales()) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "chip";
+      item.lang = code;
+      item.textContent = nativeName;
+      if (code === current) {
+        item.classList.add("active");
+        item.setAttribute("aria-current", "true");
+      }
+      on(item, () => {
+        if (code === current) this.closeLanguageMenu();
+        else switchLanguage(code);
+      });
+      menu.appendChild(item);
+    }
+    this.appendChild(menu);
+
+    on(toggle, (e) => {
+      e.stopPropagation();
+      if (menu.hidden) this.openLanguageMenu();
+      else this.closeLanguageMenu();
+    });
+    on(document, (e) => {
+      if (menu.hidden || menu.contains(e.target as Node)) return;
+      this.closeLanguageMenu();
+    });
+    on(document, "keydown", (e) => {
+      if (e.key !== "Escape" || menu.hidden) return;
+      this.closeLanguageMenu();
+      toggle.focus();
+    });
+    on(window, "resize", () => this.positionLanguageMenu());
+  }
+
+  private openLanguageMenu(): void {
+    const menu = this.querySelector<HTMLElement>("#languageMenu");
+    const toggle = this.querySelector<HTMLElement>("#languageToggle");
+    if (!menu || !toggle) return;
+    menu.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    this.positionLanguageMenu();
+    menu.querySelector<HTMLElement>("[aria-current]")?.focus();
+  }
+
+  private closeLanguageMenu(): void {
+    const menu = this.querySelector<HTMLElement>("#languageMenu");
+    if (menu) menu.hidden = true;
+    this.querySelector("#languageToggle")?.setAttribute(
+      "aria-expanded",
+      "false",
+    );
+  }
+
+  // Right-aligned under the globe: it sits at the screen's right edge, so a
+  // left-anchored panel would run off it.
+  private positionLanguageMenu(): void {
+    const menu = this.querySelector<HTMLElement>("#languageMenu");
+    const toggle = this.querySelector<HTMLElement>("#languageToggle");
+    if (!menu || !toggle || menu.hidden) return;
+    const btn = toggle.getBoundingClientRect();
+    const bar = this.getBoundingClientRect();
+    menu.style.top = `${btn.bottom - bar.top + 6}px`;
+    menu.style.left = "auto";
+    menu.style.right = `${bar.right - btn.right}px`;
   }
 
   // ---- Chips ----
@@ -198,32 +353,164 @@ export class TranquiloTopbar extends HTMLElement {
   setChips(
     categories: readonly string[],
     activeCategory: string,
-    opts: { collectionActive: boolean; storylineActive: boolean },
+    opts: {
+      collectionActive: boolean;
+      paletteBuckets: readonly { value: string; swatch: string }[];
+      activePaletteBucket: string | null;
+    },
   ): void {
     this.chipsEl.innerHTML = "";
+    this.closePaletteMenu();
+    this.chipsEl.appendChild(this.buildPaletteTrigger(opts));
+    // A full rebuild owns the More menu's contents too: chips parked there
+    // by the previous build are stale, and reflowChips() would otherwise
+    // move them back into the row next to their replacements. (reflowChips
+    // itself must not wipe the menu -- on a resize-only reflow the parked
+    // chips are the only copies.)
+    if (this.chipsMoreMenu) this.chipsMoreMenu.innerHTML = "";
     categories.forEach((cat) => {
       const chip = document.createElement("button");
       chip.className = `chip${cat === activeCategory && !opts.collectionActive ? " active" : ""}`;
-      chip.textContent = cat;
+      // The stored category value drives behaviour (dataset + the select
+      // handler); the visible text is only its translated label, so
+      // nothing below may compare against textContent.
+      chip.dataset.category = cat;
+      chip.textContent =
+        cat === "All" ? t("chips.all") : facetLabel("category", cat);
       on(chip, () => this.app?.onCategorySelect(cat));
       this.chipsEl.appendChild(chip);
     });
 
-    // The Storyline toggle sits at the end of the same row, singular to
-    // match the item-level chip's wording.
-    const storylineChip = document.createElement("button");
-    storylineChip.id = "storylineChip";
-    // No bespoke class: .chip.active already reads as related to the
-    // item-level chip's own active color without inventing a variant.
-    storylineChip.className = `chip${opts.storylineActive ? " active" : ""}`;
-    storylineChip.textContent = "Storyline";
-    storylineChip.setAttribute(
-      "aria-pressed",
-      opts.storylineActive ? "true" : "false",
-    );
-    on(storylineChip, () => this.app?.onStorylineFilterToggle());
-    this.chipsEl.appendChild(storylineChip);
     this.reflowChips();
+  }
+
+  // ---- Palette filter ----
+
+  private closePaletteMenu(): void {
+    if (this.paletteMenu) this.paletteMenu.hidden = true;
+    this.paletteTrigger?.setAttribute("aria-expanded", "false");
+  }
+
+  private positionPaletteMenu(): void {
+    const menu = this.paletteMenu;
+    const trigger = this.paletteTrigger;
+    if (!menu || !trigger || menu.hidden) return;
+    const btn = trigger.getBoundingClientRect();
+    const bar = this.getBoundingClientRect();
+    menu.style.top = `${btn.bottom - bar.top + 6}px`;
+    menu.style.left = `${btn.left - bar.left}px`;
+    const overflowRight =
+      menu.getBoundingClientRect().right - (window.innerWidth - 12);
+    if (overflowRight > 0) {
+      menu.style.left = `${btn.left - bar.left - overflowRight}px`;
+    }
+  }
+
+  // Created once. Lives on the host, not in .chips, which would clip it.
+  private ensurePaletteMenu(): HTMLDivElement {
+    if (this.paletteMenu) return this.paletteMenu;
+    const menu = document.createElement("div");
+    menu.id = "paletteMenu";
+    menu.className = "filter-dropdown-menu";
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", t("filters.palette"));
+    menu.hidden = true;
+    this.appendChild(menu);
+    on(document, (e) => {
+      if (menu.hidden) return;
+      const target = e.target as Node;
+      if (menu.contains(target) || this.paletteTrigger?.contains(target))
+        return;
+      this.closePaletteMenu();
+    });
+    on(document, "keydown", (e) => {
+      if (e.key === "Escape") this.closePaletteMenu();
+    });
+    this.paletteMenu = menu;
+    return menu;
+  }
+
+  // A pie of the bucket colours, one equal slice each.
+  private static pieBackground(colors: readonly string[]): string {
+    if (!colors.length) return "rgba(255,255,255,0.2)";
+    const step = 360 / colors.length;
+    const stops = colors.map(
+      (c, i) =>
+        `${c} ${(i * step).toFixed(2)}deg ${((i + 1) * step).toFixed(2)}deg`,
+    );
+    return `conic-gradient(${stops.join(",")})`;
+  }
+
+  private buildPaletteTrigger(opts: {
+    collectionActive: boolean;
+    paletteBuckets: readonly { value: string; swatch: string }[];
+    activePaletteBucket: string | null;
+  }): HTMLButtonElement {
+    const active = opts.collectionActive
+      ? null
+      : opts.paletteBuckets.find((b) => b.value === opts.activePaletteBucket) ||
+        null;
+
+    const trigger = document.createElement("button");
+    trigger.id = "paletteTrigger";
+    trigger.type = "button";
+    trigger.className = `palette-trigger${active ? " active" : ""}`;
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-label", t("filters.palette"));
+
+    const pie = document.createElement("span");
+    pie.className = "palette-pie";
+    pie.style.background = active
+      ? active.swatch
+      : TranquiloTopbar.pieBackground(opts.paletteBuckets.map((b) => b.swatch));
+    trigger.appendChild(pie);
+    if (active) {
+      const label = document.createElement("span");
+      label.textContent = facetLabel("palette", active.value);
+      trigger.appendChild(label);
+    }
+    this.paletteTrigger = trigger;
+
+    const menu = this.ensurePaletteMenu();
+    menu.innerHTML = "";
+    const addOption = (value: string, text: string, swatch: string | null) => {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "filter-dropdown-option";
+      option.setAttribute("role", "option");
+      option.dataset.value = value;
+      option.setAttribute(
+        "aria-selected",
+        value === (active?.value || "") ? "true" : "false",
+      );
+      const dot = document.createElement("span");
+      dot.className = "palette-pie";
+      dot.style.background = swatch ?? "transparent";
+      const name = document.createElement("span");
+      name.textContent = text;
+      option.appendChild(dot);
+      option.appendChild(name);
+      on(option, () => {
+        this.closePaletteMenu();
+        this.app?.onPaletteSelect(value || null);
+      });
+      menu.appendChild(option);
+    };
+    addOption("", t("filters.allPalettes"), null);
+    opts.paletteBuckets.forEach((b) => {
+      addOption(b.value, facetLabel("palette", b.value), b.swatch);
+    });
+
+    on(trigger, (e) => {
+      e.stopPropagation();
+      const open = menu.hidden;
+      this.closeChipsMenu();
+      menu.hidden = !open;
+      trigger.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) this.positionPaletteMenu();
+    });
+    return trigger;
   }
 
   private chipsOverflowEnabled(): boolean {
@@ -260,10 +547,11 @@ export class TranquiloTopbar extends HTMLElement {
     btn.className = "chip chip-more";
     btn.setAttribute("aria-haspopup", "true");
     btn.setAttribute("aria-expanded", "false");
-    btn.textContent = "More";
+    btn.textContent = t("chips.more");
     on(btn, (e) => {
       e.stopPropagation();
       const open = menu.hidden;
+      this.closePaletteMenu();
       menu.hidden = !open;
       btn.setAttribute("aria-expanded", open ? "true" : "false");
       if (open) this.positionChipsMenu();
@@ -306,7 +594,7 @@ export class TranquiloTopbar extends HTMLElement {
 
   // Moves trailing category chips into the menu until the row fits on one
   // line. "All" stays put, since it's the reset, and so does the
-  // Storyline toggle, a different kind of control.
+  // palette trigger, a different kind of control.
   private reflowChips(): void {
     if (!this.chipsEl) return;
     // Put everything back in the row before measuring. Never clear the
@@ -316,9 +604,8 @@ export class TranquiloTopbar extends HTMLElement {
       const menu = this.chipsMoreMenu;
       if (!menu) return;
       const parked = Array.from(menu.children);
-      const anchor = this.querySelector("#storylineChip");
       for (const child of parked) {
-        this.chipsEl.insertBefore(child, anchor || this.chipsMoreBtn || null);
+        this.chipsEl.insertBefore(child, this.chipsMoreBtn || null);
       }
     };
 
@@ -342,8 +629,8 @@ export class TranquiloTopbar extends HTMLElement {
         // into it.
         return (
           c !== moreBtn &&
-          c.id !== "storylineChip" &&
-          c.textContent !== "All" &&
+          c.id !== "paletteTrigger" &&
+          (c as HTMLElement).dataset.category !== "All" &&
           !c.classList.contains("active")
         );
       });
@@ -372,9 +659,28 @@ export class TranquiloTopbar extends HTMLElement {
   // whatever sits below moves up in the same frame.
   private setChipsHidden(hidden: boolean): void {
     this.chipsEl.style.display = hidden ? "none" : "";
+    if (hidden) this.closePaletteMenu();
     document.documentElement.style.setProperty(
       "--topbar-h",
       `${this.offsetHeight}px`,
+    );
+  }
+
+  // #filterBannerCard is a sibling of #filterBanner, not a child of it --
+  // it has to render as its own full-width line at desktop widths (see its
+  // CSS rule's comment), which a single row-flex item can't do while also
+  // sharing a line with the wordmark/icons. That means its height isn't
+  // part of #filterBanner's own offsetHeight, so --filter-banner-h (what
+  // #feed.filter-push subtracts) has to sum both rather than read one.
+  private updateFilterBannerHeight(): void {
+    if (this.filterBannerEl.style.display === "none") return;
+    const cardH =
+      this.filterBannerCardEl.style.display === "none"
+        ? 0
+        : this.filterBannerCardEl.offsetHeight;
+    document.documentElement.style.setProperty(
+      "--filter-banner-h",
+      `${this.filterBannerEl.offsetHeight + cardH}px`,
     );
   }
 
@@ -385,29 +691,103 @@ export class TranquiloTopbar extends HTMLElement {
     this.filterBannerLabelEl.innerHTML = html;
     this.filterBannerEl.style.display = "flex";
     this.setChipsHidden(true);
-    document.documentElement.style.setProperty(
-      "--filter-banner-h",
-      `${this.filterBannerEl.offsetHeight}px`,
-    );
+    this.updateFilterBannerHeight();
   }
 
   // Full hide: also resets the export button and restores the chip row.
   hideFilterBanner(): void {
     this.filterBannerEl.style.display = "none";
     this.filterBannerExportEl.style.display = "none";
+    this.setArtistProfile(null);
     this.setChipsHidden(false);
   }
 
   // A raw display toggle, short of hideFilterBanner()'s full reset --
-  // app.js's openSearch() uses this to hide the banner while the search
-  // panel covers that space without losing the export button's visibility
-  // or the remembered label, both restored once the panel closes.
+  // app.js's openSearch() uses this to hide the banner (and any open card)
+  // while the search panel covers that space without losing the export
+  // button's visibility or the remembered label/card, both restored once
+  // the panel closes.
   setFilterBannerVisible(visible: boolean): void {
     this.filterBannerEl.style.display = visible ? "flex" : "none";
+    if (this.filterBannerCardEl.innerHTML) {
+      this.filterBannerCardEl.style.display = visible ? "block" : "none";
+    }
   }
 
   setFilterBannerExportVisible(visible: boolean): void {
     this.filterBannerExportEl.style.display = visible ? "inline-block" : "none";
+  }
+
+  // Renders inline, immediately -- no chevron, no click to reveal. Shown
+  // for every filter mode that resolved a profile (an artist filter or a
+  // search matching one by name), hidden otherwise.
+  setArtistProfile(profile: ArtistProfile | null): void {
+    if (profile) {
+      // The inner wrapper (not #filterBannerCard itself) carries the
+      // visible card's width cap -- see its CSS rule's comment.
+      this.filterBannerCardEl.innerHTML = `<div class="artist-card-inner">${this.renderArtistCard(profile)}</div>`;
+      this.filterBannerCardEl.style.display = "block";
+      // A fresh filter always lands back on its own first result (every
+      // render() path resets scrollTop), so the card should always start
+      // visible -- not wherever .is-scrolled happened to be left from
+      // whatever was filtered before.
+      this.filterBannerCardEl.classList.remove("is-scrolled");
+    } else {
+      this.filterBannerCardEl.innerHTML = "";
+      this.filterBannerCardEl.style.display = "none";
+    }
+    // The ResizeObserver on filterBannerCardEl (above) would catch this on
+    // its own a frame later; calling it synchronously here avoids a
+    // one-frame flash of the feed sitting under the card before it's
+    // pushed down.
+    this.updateFilterBannerHeight();
+  }
+
+  // Collapses the card (CSS max-height/opacity transition, see its rule)
+  // once the visitor scrolls past the first result of whatever's
+  // filtered, and restores it on the way back -- app.ts drives this off
+  // the feed's own scrollTop, not anything this component tracks itself.
+  // A no-op when there's no card to begin with: toggling a class an empty,
+  // hidden #filterBannerCard doesn't have content for is harmless.
+  setArtistCardScrolled(scrolled: boolean): void {
+    this.filterBannerCardEl.classList.toggle("is-scrolled", scrolled);
+  }
+
+  // Loosely modeled on a search engine's knowledge panel: photo + name up
+  // top, facts and a short description below, a source link last.
+  private renderArtistCard(profile: ArtistProfile): string {
+    const dates =
+      profile.birth || profile.death
+        ? `${profile.birth ?? "?"}–${profile.death ?? "?"}`
+        : null;
+    const nationality = profile.nationality.join(", ") || null;
+    const line1 = [dates, nationality].filter(Boolean).join(" · ");
+    const line2 = profile.movement.join(", ");
+    const sourceHref = profile.article ?? profile.wikidata ?? null;
+    const sourceLabel = profile.article
+      ? t("artistCard.wikipedia")
+      : t("artistCard.wikidata");
+    const photoHtml = profile.image
+      ? `<img class="artist-card-photo" src="${escapeHtml(profile.image)}" alt="" loading="lazy">`
+      : "";
+    return (
+      `<div class="artist-card-row">${photoHtml}` +
+      `<div class="artist-card-text">` +
+      `<div class="artist-card-name">${escapeHtml(profile.name)}</div>` +
+      (line1
+        ? `<div class="artist-card-meta">${escapeHtml(line1)}</div>`
+        : "") +
+      (line2
+        ? `<div class="artist-card-meta artist-card-movement">${escapeHtml(line2)}</div>`
+        : "") +
+      (profile.description
+        ? `<p class="artist-card-bio">${escapeHtml(profile.description)}</p>`
+        : "") +
+      (sourceHref
+        ? `<a class="artist-card-source" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener">${escapeHtml(sourceLabel)} <span aria-hidden="true">&rarr;</span></a>`
+        : "") +
+      `</div></div>`
+    );
   }
 
   // Unlike showFilterBanner/hideFilterBanner, this never touches a CSS
@@ -453,9 +833,7 @@ export class TranquiloTopbar extends HTMLElement {
     // for a screen reader.
     this.collectionToggleEl.setAttribute(
       "aria-label",
-      n === 0
-        ? "My Collection, empty"
-        : `My Collection, ${n} ${n === 1 ? "item" : "items"}`,
+      n === 0 ? t("topbar.collection.empty") : tn("topbar.collection.count", n),
     );
   }
 }

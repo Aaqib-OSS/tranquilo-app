@@ -161,7 +161,7 @@ describe("putObject", () => {
 describe("getObject", () => {
   // Reads an already-stored object back out of S3, to downscale oversized
   // display-tier objects without touching the origin -- load-bearing for
-  // Commons, which is under a standing NOC hold ruling out any re-fetch.
+  // Commons, which is never fetched server-side.
   const config = {
     bucket: "cdn.tranquilo.art",
     region: "us-east-1",
@@ -206,7 +206,7 @@ describe("getObject", () => {
       }),
     });
     expect(out.ok).toBe(true);
-    expect(Buffer.compare(out.body, Buffer.from("hello"))).toBe(0);
+    expect(Buffer.compare(out.body as Buffer, Buffer.from("hello"))).toBe(0);
     expect(out.contentType).toBe("image/webp");
   });
 

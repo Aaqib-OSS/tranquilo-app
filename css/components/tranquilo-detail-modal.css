@@ -230,7 +230,8 @@
   text-transform:uppercase;
   color:rgba(203,184,136,0.55);
 }
-.detail-modal-inner .fact-box a.tea-source{
+.detail-modal-inner .fact-box a.tea-source,
+.detail-modal-inner .fact-box a.tea-book-source{
   display:inline-flex;
   align-items:center;
   justify-content:center;
@@ -243,7 +244,9 @@
   transition:opacity 0.2s ease, color 0.2s ease, background-color 0.2s ease;
 }
 .detail-modal-inner .fact-box a.tea-source:hover,
-.detail-modal-inner .fact-box a.tea-source:focus-visible{
+.detail-modal-inner .fact-box a.tea-source:focus-visible,
+.detail-modal-inner .fact-box a.tea-book-source:hover,
+.detail-modal-inner .fact-box a.tea-book-source:focus-visible{
   opacity:1;
   color:#fff;
   background:rgba(203,184,136,0.14);
@@ -251,7 +254,8 @@
 /* Keyboard users get the same affordance -- these are real links and the
    tooltip is not reachable without a pointer, so the focus ring has to be
    visible rather than relying on the hover state alone. */
-.detail-modal-inner .fact-box a.tea-source:focus-visible{
+.detail-modal-inner .fact-box a.tea-source:focus-visible,
+.detail-modal-inner .fact-box a.tea-book-source:focus-visible{
   outline:2px solid var(--gold-soft);
   outline-offset:2px;
 }
@@ -427,4 +431,323 @@
 
 @media (hover: hover) and (pointer: fine){
   .fact-label{ position:relative; }
+}
+
+/* Actions ("View on <institution>", "Cite this work") are set apart from the
+   metadata list above them: a divider, then one row of matching pills --
+   the same control language as the category chips -- so they read as
+   things to do rather than two more facts. The citation panel opens full
+   width under the row. */
+.detail-modal-inner .detail-actions{
+  margin-top:22px;
+  padding-top:16px;
+  border-top:1px solid rgba(255,255,255,0.12);
+}
+.detail-modal-inner .detail-actions-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+}
+@media (max-width:480px){
+  .detail-modal-inner .detail-actions-row{
+    flex-direction:column;
+    align-items:flex-start;
+  }
+}
+/* The pill's border is its only line: no text underline on top of it
+   (see tests/e2e/link-underlines.spec.mts). */
+.detail-modal-inner .detail-actions a.source-link,
+.detail-modal-inner .btn-cite,
+.detail-modal-inner .btn-print{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:7px 14px;
+  border:1px solid rgba(255,255,255,0.18);
+  border-radius:999px;
+  background:rgba(255,255,255,0.06);
+  color:#fff;
+  font:inherit;
+  font-size:0.85rem;
+  line-height:1.2;
+  text-decoration:none;
+  cursor:pointer;
+  transition:border-color 0.2s ease, background 0.2s ease;
+}
+.detail-modal-inner .detail-actions a.source-link .link-text{ text-decoration:none; }
+.detail-modal-inner .detail-actions a.source-link:hover,
+.detail-modal-inner .btn-cite:hover,
+.detail-modal-inner .btn-print:hover{
+  color:#fff;
+  border-color:var(--gold-soft);
+  background:rgba(255,255,255,0.1);
+}
+.detail-modal-inner .btn-cite[aria-expanded="true"]{ border-color:var(--gold-soft); }
+/* Expand indicator, keyed off aria-expanded so what a sighted visitor sees
+   and what a screen reader announces can't disagree. */
+.detail-modal-inner .btn-cite::after,
+.detail-modal-inner .btn-print::after{
+  content:"+";
+  display:inline-block;
+  width:1em;
+  text-align:center;
+}
+.detail-modal-inner .btn-cite[aria-expanded="true"]::after,
+.detail-modal-inner .btn-print[aria-expanded="true"]::after{ content:"\2212"; }
+.detail-modal-inner .cite-panel{
+  margin-top:12px;
+  display:grid;
+  gap:10px;
+}
+.detail-modal-inner .cite-panel[hidden]{ display:none; }
+.detail-modal-inner .cite-row{
+  display:grid;
+  /* Fixed label column so every style's text starts at the same x. */
+  grid-template-columns:3em 1fr auto;
+  align-items:start;
+  gap:10px;
+  padding:10px 12px;
+  border:1px solid rgba(255,255,255,0.12);
+  border-radius:8px;
+  background:rgba(255,255,255,0.04);
+}
+.detail-modal-inner .cite-style{
+  font-family:var(--sans);
+  font-size:0.7rem;
+  letter-spacing:0.08em;
+  color:rgba(255,255,255,0.6);
+  padding-top:2px;
+}
+.detail-modal-inner .cite-text{
+  margin:0;
+  font-size:0.85rem;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+  user-select:text;
+}
+.detail-modal-inner .cite-copy{
+  font-family:var(--sans);
+  font-size:0.72rem;
+  color:#fff;
+  background:rgba(255,255,255,0.08);
+  border:1px solid rgba(255,255,255,0.18);
+  border-radius:999px;
+  padding:4px 10px;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.detail-modal-inner .cite-copy:hover{ border-color:var(--gold-soft); }
+.detail-modal-inner .btn-print[hidden]{ display:none; }
+.detail-modal-inner .btn-print[aria-expanded="true"]{ border-color:var(--gold-soft); }
+.detail-modal-inner .print-panel{
+  margin-top:12px;
+  display:grid;
+  gap:8px;
+}
+.detail-modal-inner .print-panel[hidden]{ display:none; }
+.detail-modal-inner .print-option{
+  display:grid;
+  grid-template-columns:56px 1fr auto;
+  align-items:center;
+  gap:12px;
+  padding:8px 12px 8px 8px;
+  border:1px solid rgba(255,255,255,0.12);
+  border-radius:8px;
+  background:rgba(255,255,255,0.04);
+}
+.detail-modal-inner .print-thumb{
+  width:56px;
+  height:56px;
+  padding:6px;
+  border:1px solid transparent;
+  border-radius:6px;
+  background:var(--print-wall, #d8d1c6);
+  cursor:zoom-in;
+}
+.detail-modal-inner .print-thumb[aria-expanded="true"]{
+  border-color:var(--gold-soft);
+  cursor:zoom-out;
+}
+.detail-modal-inner .print-mockup-large{
+  grid-column:1 / -1;
+  margin-top:4px;
+  padding:24px 16px 12px;
+  border-radius:6px;
+  background:linear-gradient(180deg, #ddd6cb 0%, #cfc7bb 100%);
+}
+.detail-modal-inner .print-mockup-large[hidden]{ display:none; }
+.detail-modal-inner .print-mockup-large .mockup{ height:min(52vh, 360px); }
+.detail-modal-inner .print-mockup-note{
+  margin:12px 0 0;
+  font-size:0.72rem;
+  text-align:center;
+  color:rgba(0,0,0,0.55);
+}
+
+/* Product mock-ups, drawn from the display image. */
+.mockup{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:100%;
+  height:100%;
+}
+.mockup-surface{
+  box-sizing:border-box;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  max-width:100%;
+  max-height:100%;
+  background:#fbfaf7;
+  box-shadow:0 2px 6px rgba(0,0,0,0.25), 0 10px 24px rgba(0,0,0,0.12);
+}
+.mockup[data-orientation="ver"] .mockup-surface{ height:100%; }
+.mockup[data-orientation="hor"] .mockup-surface{ width:100%; }
+.mockup-surface img{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:contain;
+}
+.mockup-mini_print[data-orientation="ver"] .mockup-surface{ aspect-ratio:13 / 18; padding:7%; }
+.mockup-mini_print[data-orientation="hor"] .mockup-surface{ aspect-ratio:18 / 13; padding:7%; }
+.mockup-poster[data-orientation="ver"] .mockup-surface{ aspect-ratio:4 / 5; padding:2%; }
+.mockup-poster[data-orientation="hor"] .mockup-surface{ aspect-ratio:5 / 4; padding:2%; }
+.mockup-framed[data-orientation="ver"] .mockup-surface{ aspect-ratio:4 / 5; }
+.mockup-framed[data-orientation="hor"] .mockup-surface{ aspect-ratio:5 / 4; }
+.mockup-framed .mockup-surface{
+  padding:5%;
+  background:#17130f;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,0.08), 0 2px 6px rgba(0,0,0,0.3), 0 12px 28px rgba(0,0,0,0.18);
+}
+.mockup-tote .mockup-surface,
+.mockup-tote[data-orientation] .mockup-surface{
+  position:relative;
+  aspect-ratio:9 / 10;
+  height:auto;
+  width:auto;
+  max-height:82%;
+  margin-top:14%;
+  padding:18% 16%;
+  background:#ece3cf;
+  border-radius:2px 2px 6px 6px;
+  box-shadow:0 2px 6px rgba(0,0,0,0.2);
+}
+.mockup-tote[data-orientation="ver"] .mockup-surface{ height:82%; }
+.mockup-tote[data-orientation="hor"] .mockup-surface{ height:82%; }
+.mockup-tote .mockup-surface::before{
+  content:"";
+  position:absolute;
+  left:30%;
+  width:40%;
+  top:-22%;
+  height:24%;
+  border:max(2px, 0.35em) solid #ddd2ba;
+  border-bottom:none;
+  border-radius:50% 50% 0 0 / 100% 100% 0 0;
+  box-sizing:border-box;
+}
+.mockup-mug .mockup-surface,
+.mockup-mug[data-orientation] .mockup-surface{
+  position:relative;
+  aspect-ratio:1 / 1;
+  height:auto;
+  width:auto;
+  max-height:72%;
+  margin-right:16%;
+  padding:12%;
+  background:#fbfaf7;
+  border-radius:3px 3px 14% 14%;
+  box-shadow:0 2px 6px rgba(0,0,0,0.2), inset -6px 0 10px rgba(0,0,0,0.06);
+}
+.mockup-mug[data-orientation="ver"] .mockup-surface{ height:72%; }
+.mockup-mug[data-orientation="hor"] .mockup-surface{ height:72%; }
+.mockup-mug .mockup-surface::after{
+  content:"";
+  position:absolute;
+  left:100%;
+  top:18%;
+  width:32%;
+  height:48%;
+  border:max(3px, 0.45em) solid #e6e1d6;
+  border-left:none;
+  border-radius:0 60% 60% 0;
+  box-sizing:border-box;
+}
+.detail-modal-inner:has(.d-frame.nudity-gated) .mockup img{
+  filter:blur(32px) brightness(0.75);
+}
+.detail-modal-inner .print-label{
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-width:0;
+}
+.detail-modal-inner .print-name{ font-size:0.9rem; }
+.detail-modal-inner .print-quote{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:2px;
+  min-width:0;
+  max-width:11rem;
+  text-align:right;
+}
+.detail-modal-inner .print-price{ font-size:0.85rem; }
+.detail-modal-inner .print-delivery{
+  font-size:0.72rem;
+  color:rgba(255,255,255,0.6);
+  white-space:pre-line;
+}
+@media (max-width:480px){
+  .detail-modal-inner .print-option{
+    grid-template-columns:56px 1fr;
+    gap:2px 12px;
+    padding:8px;
+  }
+  .detail-modal-inner .print-option > .print-thumb{
+    grid-row:1 / span 2;
+    align-self:center;
+  }
+  .detail-modal-inner .print-label{
+    flex-direction:row;
+    flex-wrap:wrap;
+    align-items:baseline;
+    gap:2px 8px;
+  }
+  .detail-modal-inner .print-quote{
+    grid-column:2;
+    align-items:flex-start;
+    gap:0;
+    max-width:none;
+    text-align:left;
+  }
+}
+.detail-modal-inner .print-delivery:empty{ display:none; }
+.detail-modal-inner .print-ship-to{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:0.85rem;
+}
+.detail-modal-inner .print-ship-to select{
+  min-width:0;
+  flex:1;
+  font:inherit;
+  color:inherit;
+  background:rgba(255,255,255,0.08);
+  border:1px solid rgba(255,255,255,0.2);
+  border-radius:6px;
+  padding:4px 8px;
+}
+.detail-modal-inner .print-size{
+  font-family:var(--sans);
+  font-size:0.72rem;
+  color:rgba(255,255,255,0.6);
+}
+.detail-modal-inner .print-soon{
+  margin:2px 0 0;
+  font-size:0.8rem;
+  color:rgba(255,255,255,0.6);
 }

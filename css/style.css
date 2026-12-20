@@ -25,6 +25,21 @@ html,body{
   font-family:var(--sans);
   -webkit-font-smoothing:antialiased;
 }
+/* Establishes body's own block formatting context so a normal-flow
+   child's margin-top can never collapse through it and push body itself
+   down inside <html> -- #feed is a normal-flow child (position:static)
+   and #feed.search-push/#feed.filter-push (below) give it a margin-top
+   equal to the panel/banner's own height. Without this, that margin
+   collapsed straight through body (no padding/border-top of its own),
+   inflating <html>'s scrollable height by exactly the panel's height and
+   making the page genuinely wheel-scrollable behind the still-fixed
+   topbar/search-bar -- invisible to #feed's own scroll-locked class,
+   since the extra scroll room lived on <html>, not on #feed. Confirmed
+   live: opening search (any state) shifted document.body's own rendered
+   position down by the panel's height with every other box-model
+   property reported unchanged, the textbook signature of a collapsed
+   margin escaping through an ancestor. */
+body{ display:flow-root; }
 
 /* ---------- Top bar ----------
    Mobile-first base: two rows -- row1 (wordmark + icon cluster) stays put,
@@ -50,11 +65,37 @@ html,body{
   gap:16px;
 }
 
+/* One segmented pill rather than four loose circles: the group carries the
+   border, glass and rounding; the buttons are flush segments inside it,
+   split by hairlines. Narrower than four spaced circles, which matters on a
+   phone where every pixel here is one the wordmark/chips don't have. */
 .topbar-icons{
   display:flex;
   align-items:center;
-  gap:16px;
+  flex:none;
+  border:1px solid rgba(255,255,255,0.18);
+  border-radius:999px;
+  background:rgba(255,255,255,0.08);
+  backdrop-filter: blur(6px);
+  overflow:hidden;
 }
+.topbar-icons > button{
+  flex:none;
+  width:38px; height:34px;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  color:#fff;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  transition:background 0.2s ease;
+}
+.topbar-icons > button + button{ box-shadow:inset 1px 0 0 rgba(255,255,255,0.14); }
+.topbar-icons > button:hover{ background:rgba(255,255,255,0.14); }
+/* Active matches an active category chip: it's doing the same job. */
+.topbar-icons > button.active{ background:var(--gold); color:#fff; }
 
 .wordmark{
   font-family:var(--sans);
@@ -76,7 +117,8 @@ html,body{
 }
 .chips::-webkit-scrollbar{ display:none; }
 
-.chip{
+.chip,
+.palette-trigger{
   flex:none;
   font-family:var(--sans);
   font-size:0.72rem;
@@ -91,78 +133,88 @@ html,body{
   transition:all 0.2s ease;
   backdrop-filter: blur(6px);
 }
-.chip:hover{ color:#fff; border-color:rgba(255,255,255,0.4); }
-.chip.active{
+.chip:hover,
+.palette-trigger:hover{ color:#fff; border-color:rgba(255,255,255,0.4); }
+.chip.active,
+.palette-trigger.active{
   background:var(--gold);
   border-color:var(--gold);
   color:#fff;
   font-weight:500;
 }
 
-.search-toggle{
+/* Compact palette filter: a pie of the bucket colours until one is chosen.
+   Its listbox lives on the topbar host (see TranquiloTopbar.ts), because
+   .chips scrolls horizontally and would clip a panel inside it. */
+.palette-trigger{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding-right:10px;
+}
+.palette-trigger::after{
+  content:"";
+  border:3px solid transparent;
+  border-top-color:currentColor;
+  transform:translateY(2px);
+}
+.palette-pie{
   flex:none;
-  width:34px; height:34px;
+  width:14px; height:14px;
   border-radius:50%;
+  border:1px solid rgba(255,255,255,0.4);
+}
+.filter-dropdown-menu{
+  position:absolute;
+  top:100%;
+  left:0;
+  z-index:25;
+  min-width:180px;
+  max-width:min(80vw, 260px);
+  max-height:min(60vh, 420px);
+  overflow-y:auto;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  padding:6px;
+  border-radius:14px;
   border:1px solid rgba(255,255,255,0.18);
-  background:rgba(255,255,255,0.08);
-  color:#fff;
+  background:rgba(10,9,8,0.96);
+  backdrop-filter: blur(8px);
+  box-shadow:0 18px 40px rgba(0,0,0,0.45);
+}
+.filter-dropdown-menu[hidden]{ display:none; }
+.filter-dropdown-option{
   display:flex;
   align-items:center;
-  justify-content:center;
+  gap:9px;
+  width:100%;
+  text-align:left;
+  padding:7px 10px;
+  border:none;
+  border-radius:8px;
+  background:none;
+  color:var(--text);
+  font-family:var(--sans);
+  font-size:0.78rem;
+  white-space:nowrap;
   cursor:pointer;
-  backdrop-filter: blur(6px);
-  transition:all 0.2s ease;
 }
-.search-toggle:hover, .search-toggle.active{
-  border-color:var(--gold-soft);
-  color:#fff;
+.filter-dropdown-option:hover{ background:rgba(255,255,255,0.08); }
+.filter-dropdown-option[aria-selected="true"]{
+  background:rgba(255,255,255,0.12);
+  font-weight:500;
 }
-.search-toggle.active{
-  background:var(--gold);
-  color:#fff;
-  border-color:var(--gold);
+.filter-dropdown-group-label{
+  padding:9px 10px 3px;
+  font-family:var(--sans);
+  font-size:0.64rem;
+  font-weight:500;
+  letter-spacing:0.06em;
+  text-transform:uppercase;
+  color:rgba(255,255,255,0.45);
 }
-
-.music-toggle{
-  flex:none;
-  width:34px; height:34px;
-  border-radius:50%;
-  border:1px solid rgba(255,255,255,0.18);
-  background:rgba(255,255,255,0.08);
-  color:#fff;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  cursor:pointer;
-  backdrop-filter: blur(6px);
-  transition:all 0.2s ease;
-}
-.music-toggle:hover{ border-color:var(--gold-soft); }
-.music-toggle.active{
-  background:var(--gold);
-  color:#fff;
-  border-color:var(--gold);
-}
-
-/* Same treatment as .search-toggle/.music-toggle, so all four topbar
-   icons read as one consistent set. */
-.discover-toggle,
-.collection-toggle{
-  flex:none;
-  width:34px; height:34px;
-  border-radius:50%;
-  border:1px solid rgba(255,255,255,0.18);
-  background:rgba(255,255,255,0.08);
-  color:#fff;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  cursor:pointer;
-  backdrop-filter: blur(6px);
-  transition:all 0.2s ease;
-}
-.discover-toggle:hover,
-.collection-toggle:hover{ border-color:var(--gold-soft); }
+.filter-dropdown-group-label:first-child{ padding-top:4px; }
 
 /* Shown only while music is actually playing (updateMusicCredit() in
    app.js), so it never appears with nothing audible behind it. */
@@ -208,6 +260,18 @@ html,body{
    near the top and doesn't otherwise block touch/scroll on the feed
    still visible underneath it. */
 .feed.scroll-locked{ overflow:hidden; }
+
+/* Softens the render() gap (old slides cleared, new ones not appended
+   yet) into a dim-and-recover cross-fade instead of a hard cut to blank
+   -- added at the very top of render(), removed once real content has
+   settled (TranquiloFeed.ts's markFeedSettled()). Asymmetric timing:
+   dims fast so it reads as an immediate response to the action, recovers
+   slower so new content doesn't just pop in. */
+.feed{ transition:opacity 0.35s ease; }
+.feed.feed-transitioning{ opacity:0.4; transition:opacity 0.12s ease; }
+@media (prefers-reduced-motion: reduce){
+  .feed, .feed.feed-transitioning{ transition:none; }
+}
 
 /* Shown briefly while app.js awaits fetch('/api/items') on first load
    (see curio-static-to-postgres-migration-v1.md) -- feedEl.innerHTML is
@@ -301,6 +365,7 @@ html,body{
 }
 .slide.intro h1{
   font-family:var(--serif);
+  white-space:pre-line;
   font-weight:500;
   font-size:2.6rem;
   line-height:1.15;
@@ -347,6 +412,8 @@ html,body{
   margin-right:auto;
 }
 .action-card{
+  position:relative;
+  cursor:pointer;
   display:flex;
   flex-direction:column;
   align-items:center;
@@ -440,6 +507,14 @@ html,body{
     linear-gradient(90deg, var(--gold), var(--gold-soft), var(--accent-deep), var(--gold));
   background-origin:border-box;
   background-clip:padding-box, border-box;
+}
+.action-card-btn::after{
+  content:"";
+  position:absolute;
+  inset:0;
+}
+.action-card:hover{
+  border-color:var(--gold);
 }
 .action-card-btn:hover{ color:var(--gold-soft); }
 @media (prefers-reduced-motion: reduce){
@@ -611,6 +686,26 @@ html,body{
 }
 .set-of-works-chip:hover{ transform:scale(1.04); }
 .set-of-works-chip svg{ flex:none; }
+
+.detail-palette{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin:12px 0 16px;
+}
+.palette-dot{
+  flex:none;
+  width:20px; height:20px;
+  padding:0;
+  border-radius:50%;
+  border:1px solid rgba(255,255,255,0.35);
+  cursor:pointer;
+  transition:transform 0.15s ease, border-color 0.15s ease;
+}
+.palette-dot:hover{
+  transform:scale(1.15);
+  border-color:#fff;
+}
 .art-frame.loading img, .art-frame.failed img{ opacity:0; }
 .art-skeleton{
   position:absolute;
@@ -633,6 +728,37 @@ html,body{
 @keyframes shimmer{
   0%{ background-position:200% 0; }
   100%{ background-position:-200% 0; }
+}
+
+/* Feed-level loading state (TranquiloFeed.ts's showLoadingSkeleton()) --
+   covers the gap between render() clearing the feed and the first real
+   batch landing, for every filter/category/search switch including the
+   very first one on page load. Rendered with both "slide" and
+   "slide-skeleton" classes, so .slide's own rule (height:100svh, flex
+   centering, background) already applies with no override needed here;
+   .art-frame/.art-skeleton (and their shimmer) are reused directly too,
+   rather than inventing a second loading treatment -- only the caption
+   placeholder bars below are new. */
+.slide-skeleton-caption{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:8px;
+  padding:0 40px 36px;
+  width:100%;
+  box-sizing:border-box;
+}
+.slide-skeleton-bar{
+  height:14px;
+  border-radius:4px;
+  background:linear-gradient(100deg, #1a1a18 30%, #232220 50%, #1a1a18 70%);
+  background-size:200% 100%;
+  animation:shimmer 1.6s ease-in-out infinite;
+}
+.slide-skeleton-bar.title{ width:46%; height:22px; }
+.slide-skeleton-bar.artist{ width:28%; }
+@media (prefers-reduced-motion: reduce){
+  .slide-skeleton-bar{ animation:none; }
 }
 
 /* Failed-load state (see wireArtworkImageState() in app.js) -- a source
@@ -761,7 +887,9 @@ html,body{
    the overflow on some mobile browsers, so the ellipsis appeared but a
    sliver of the third line still painted past the border (a follow-up fix,
    reported live on tranquilo.art). A plain span has no such internal box. */
-.art-title-btn-text{
+.art-title-btn-text,
+.art-medium,
+.twist-hook span{
   display:-webkit-box;
   -webkit-box-orient:vertical;
   -webkit-line-clamp:2;
@@ -781,7 +909,61 @@ html,body{
   margin:0 0 2px;
 }
 .art-meta .artist{ font-weight:500; }
+/* A real artist's name is a button into "More by <artist>". Reset to read
+   as the same text, with a quiet underline so it shows as tappable on
+   touch screens, which have no hover. */
+.art-meta button.artist{
+  font:inherit;
+  font-weight:500;
+  color:inherit;
+  background:none;
+  border:0;
+  padding:0;
+  cursor:pointer;
+  text-decoration:underline;
+  text-decoration-color:rgba(242,239,230,0.55);
+  text-decoration-thickness:1px;
+  text-underline-offset:3px;
+}
+.art-meta button.artist:hover{ text-decoration-color:var(--gold-soft); color:#fff; }
+.art-meta button.artist:focus-visible{ outline:2px solid var(--gold-soft); outline-offset:2px; border-radius:2px; }
 .art-meta .sep{ margin:0 6px; color:rgba(242,239,230,0.4); }
+
+/* Feed caption: the date drops below the artist when they don't fit together. */
+.caption .art-meta{
+  overflow:hidden;
+  padding:4px;
+  margin:-4px -4px -2px;
+}
+.caption .meta-row{
+  display:flex;
+  flex-wrap:wrap;
+  margin-left:-14px;
+}
+.caption .meta-row > .artist,
+.caption .meta-row > .date{
+  margin-left:14px;
+  min-width:0;
+  max-width:calc(100% - 14px);
+}
+.caption .meta-row > .date{ position:relative; }
+/* Sits in the gap; the clipped .art-meta hides it when the date starts a line. */
+.caption .meta-row > .date::before{
+  content:"\00b7";
+  position:absolute;
+  left:-9px;
+  color:rgba(242,239,230,0.4);
+}
+.caption .artist-text,
+.caption .date-text{
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  text-align:left;
+}
+.caption .date-text{ -webkit-line-clamp:1; }
 
 .art-medium{
   font-family:var(--sans);
@@ -1075,6 +1257,22 @@ html,body{
   text-align:center;
 }
 .filter-banner strong{ font-weight:500; color:var(--gold-soft); }
+
+/* The active filter reads as one pill -- label text and its own
+   "x" to clear fused together -- to draw a deliberate visual line to the
+   vibe-tag pills on each slide (same shape language: an outlined pill
+   naming what's active). #filterBannerLabel's own content (built by
+   SearchController's activeSearchLabel()) sits unstyled inside this;
+   only the pill and its × button carry the chip-like treatment. */
+.filter-banner-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  background:rgba(255,255,255,0.06);
+  border:1px solid rgba(255,255,255,0.22);
+  border-radius:999px;
+  padding:4px 6px 4px 14px;
+}
 .filter-banner button{
   font-family:var(--sans);
   font-size:0.7rem;
@@ -1088,6 +1286,115 @@ html,body{
   white-space:nowrap;
 }
 .filter-banner button:hover{ color:#fff; border-color:var(--gold-soft); }
+/* The clear "x" lives inside the pill now, not as its own separate
+   outlined button -- a plain circular glyph matching the vibe-chip's own
+   restrained, unfilled look, not a second nested pill-in-a-pill. */
+#filterBannerClear{
+  border:none;
+  padding:0;
+  width:18px; height:18px;
+  border-radius:50%;
+  font-size:1rem;
+  line-height:1;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+}
+#filterBannerClear:hover{ background:rgba(255,255,255,0.12); }
+
+/* Inline, always rendered when a profile resolves -- no toggle. A sibling
+   of .filter-banner, not a child: it needs to render as its own full-width
+   line regardless of viewport (see the width:100%/order rule in the
+   responsive section below, same "claim the whole line" trick
+   .share-banner already uses), which a row-flex item sharing a line with
+   the wordmark/icons can't do once it's taller than one line.
+   Deliberately bare: this element's only job is claiming that line. A
+   max-width here (to cap the visible card's width) would also cap this
+   element's own flex-basis, defeating the "claim the whole line" width:100%
+   below -- a narrower flex-basis fits back onto the wordmark/icons' line
+   instead of being forced to wrap. The actual card look lives one level
+   in, on .artist-card-inner, where a narrower max-width is safe. */
+/* overflow:hidden so .artist-card-inner's max-height collapse (below)
+   actually clips rather than just getting cut off by the viewport. */
+.filter-banner-card{ text-align:left; overflow:hidden; }
+
+/* The visible card: a real surface (unlike .filter-banner, which floats on
+   the topbar's own gradient) since prose and a photo need to read clearly
+   regardless of whatever art is behind it. A soft border and a little
+   margin read as an inset callout sitting inside the dark bar, rather than
+   a flush continuation of it.
+
+   Relevant only while looking at the first result of whatever's filtered
+   -- browsing past it with a card still pinned over the art would be in
+   the way -- so app.ts toggles .is-scrolled (below) off the feed's own
+   scroll position, not anything artist-specific. max-height (not
+   display/visibility) is what actually animates: a height tall enough for
+   any real card is also what sets what it collapses FROM, hence the
+   generous, arbitrary-looking value. */
+.artist-card-inner{
+  background:var(--surface);
+  border:1px solid var(--hairline);
+  border-radius:4px;
+  padding:14px 20px 16px;
+  max-width:480px;
+  margin:10px auto 14px;
+  max-height:600px;
+  opacity:1;
+  transition:max-height 0.3s ease, opacity 0.25s ease, margin 0.3s ease, padding 0.3s ease, border-width 0.3s ease;
+}
+.filter-banner-card.is-scrolled .artist-card-inner{
+  max-height:0;
+  opacity:0;
+  margin-top:0;
+  margin-bottom:0;
+  padding-top:0;
+  padding-bottom:0;
+  border-width:0;
+}
+@media (prefers-reduced-motion: reduce){
+  .artist-card-inner{ transition:none; }
+}
+.artist-card-row{
+  display:flex;
+  align-items:flex-start;
+  gap:12px;
+}
+.artist-card-photo{
+  width:56px;
+  height:56px;
+  border-radius:8px;
+  object-fit:cover;
+  flex-shrink:0;
+  background:var(--surface-deep);
+}
+.artist-card-text{ min-width:0; flex:1; }
+.artist-card-name{
+  font-family:var(--serif);
+  font-size:1.05rem;
+  color:var(--text);
+}
+.artist-card-meta{
+  font-family:var(--sans);
+  font-size:0.75rem;
+  color:var(--ink-soft);
+  margin-top:2px;
+}
+.artist-card-bio{
+  font-family:var(--sans);
+  font-size:0.82rem;
+  line-height:1.5;
+  color:var(--text);
+  margin:8px 0 0;
+}
+.artist-card-source{
+  display:inline-block;
+  font-family:var(--sans);
+  font-size:0.72rem;
+  color:var(--gold-soft);
+  margin-top:8px;
+  text-decoration:none;
+}
+.artist-card-source:hover{ text-decoration:underline; }
 
 /* Pushes the feed down below the filter banner instead of letting it
    float on top of the artwork -- same "#feed.search-push" pattern used
@@ -1131,7 +1438,12 @@ html,body{
   align-items:center;
   gap:8px;
 }
-.search-bar input{
+/* Scoped to the text input specifically -- written before the
+   storyline-filter checkbox existed, and a bare `.search-bar input`
+   selector caught it too: appearance:none plus a pill-shaped background
+   turned it into an invisible, unstyled blob with no visible checked
+   state at all. */
+.search-bar input[type="search"]{
   flex:1;
   min-width:0;
   font-family:var(--sans);
@@ -1145,8 +1457,8 @@ html,body{
   -webkit-appearance:none;
   appearance:none;
 }
-.search-bar input::placeholder{ color:rgba(255,255,255,0.45); }
-.search-bar input:focus{ border-color:var(--gold-soft); }
+.search-bar input[type="search"]::placeholder{ color:rgba(255,255,255,0.45); }
+.search-bar input[type="search"]:focus{ border-color:var(--gold-soft); }
 
 /* Pushes the feed down below the search panel instead of letting it
    float on top of the artwork -- originally desktop-only (an overlay
@@ -1167,6 +1479,7 @@ html,body{
   height:calc(100svh - var(--search-bar-h, 0px));
 }
 .search-input-row button{
+  position:relative;
   flex:none;
   display:flex;
   align-items:center;
@@ -1182,6 +1495,79 @@ html,body{
 }
 .search-input-row button:hover{ border-color:var(--gold-soft); }
 #searchClose{ font-size:1.3rem; }
+
+/* Real processing feedback for the count/correction/concept-probe round
+   trip run() makes on submit. A spinning magnifying glass read as
+   strange (rotating the search icon itself looks like it's spinning to
+   look for something, not "working") -- a plain ring in its place is a
+   more legible "in progress" glyph. cursor:progress (not not-allowed):
+   this is normal, expected work finishing shortly, not a blocked action. */
+#searchSubmit.loading{ cursor:progress; }
+#searchSubmit.loading svg{ opacity:0; }
+#searchSubmit.loading::after{
+  content:"";
+  position:absolute;
+  /* Auto-margin centering, not top/left+transform:translate -- the spin
+     animation below needs transform:rotate() free for itself. */
+  inset:0;
+  margin:auto;
+  width:14px; height:14px;
+  border:2px solid rgba(255,255,255,0.3);
+  border-top-color:#fff;
+  border-radius:50%;
+  animation:search-submit-spin 0.7s linear infinite;
+}
+@keyframes search-submit-spin{ to{ transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce){
+  #searchSubmit.loading::after{ animation:none; }
+}
+
+/* "Has storyline," moved here from a topbar chip -- see
+   TranquiloSearchBar.ts's header comment for why. A real modifier that
+   composes with a search rather than a category-like exclusive choice,
+   so it reads as a checkbox rather than another chip. */
+.search-filter-row{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 14px;
+  margin-top:9px;
+}
+.search-source-select{
+  font-family:var(--sans);
+  font-size:0.76rem;
+  color:rgba(255,255,255,0.75);
+  background:rgba(255,255,255,0.08);
+  border:1px solid rgba(255,255,255,0.18);
+  border-radius:999px;
+  padding:6px 13px;
+  max-width:100%;
+  cursor:pointer;
+}
+.search-source-select[hidden]{ display:none; }
+.search-source-select:hover,
+.search-source-select.active{ border-color:var(--gold-soft); color:#fff; }
+.search-source-select option{ color:#111; background:#fff; }
+.storyline-filter-toggle{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-top:0;
+  padding:0 5px;
+  font-family:var(--sans);
+  font-size:0.8rem;
+  font-weight:300;
+  color:rgba(255,255,255,0.75);
+  cursor:pointer;
+  width:fit-content;
+}
+.storyline-filter-toggle input{
+  width:15px; height:15px;
+  margin:0;
+  accent-color:var(--gold-soft);
+  cursor:pointer;
+}
+.storyline-filter-toggle:hover{ color:#fff; }
 
 /* Results / did-you-mean line -- lives *inside* the panel as a second
    line under the input, not a separate fixed strip, so the panel's
@@ -1611,13 +1997,38 @@ html,body{
   padding:18px 0;
 }
 .faq-item:first-child{ padding-top:0; }
+.faq-item summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  cursor:pointer;
+  list-style:none;
+}
+.faq-item summary::-webkit-details-marker{ display:none; }
+.faq-item summary::after{
+  content:"";
+  flex:none;
+  width:8px;
+  height:8px;
+  border-right:2px solid var(--ink-soft);
+  border-bottom:2px solid var(--ink-soft);
+  transform:translateY(-2px) rotate(45deg);
+  transition:transform .2s ease;
+}
+.faq-item[open] summary::after{ transform:translateY(2px) rotate(-135deg); }
+@media (prefers-reduced-motion: reduce){
+  .faq-item summary::after{ transition:none; }
+}
+.faq-item summary:focus-visible{ outline:2px solid var(--gold-soft); outline-offset:4px; }
 .faq-item h3{
   font-family:var(--sans);
   font-weight:600;
   font-size:0.94rem;
-  margin:0 0 8px;
+  margin:0;
   color:var(--text);
 }
+.faq-item[open] summary{ margin-bottom:8px; }
 .faq-item p{
   font-family:var(--sans);
   font-weight:300;
@@ -1668,6 +2079,19 @@ html,body{
   text-decoration:none;
 }
 .mkt-footer-links a:hover{ color:var(--text); }
+/* The static pages' language switcher, under the footer links. */
+.mkt-footer-langs{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:8px 18px;
+  margin:0 0 14px;
+  font-family:var(--sans);
+  font-size:0.82rem;
+}
+.mkt-footer-langs a{ color:var(--ink-soft); text-decoration:none; }
+.mkt-footer-langs a:hover{ color:var(--text); }
+.mkt-footer-langs [aria-current]{ color:var(--text); }
 .mkt-footer p{
   font-family:var(--sans);
   font-size:0.76rem;
@@ -1775,10 +2199,11 @@ html,body{
 /* ---------- Responsive ---------- */
 @media (min-width:720px){
   /* Collapse the mobile two-row topbar back into the original single row:
-     unwrap both wrapper divs so wordmark, chips, and the 4 icon buttons
-     become flat flex children of .topbar again, then use `order` to
-     restore the original left-to-right sequence regardless of where each
-     element now sits in the DOM. */
+     unwrap .topbar-row1 so the wordmark, chips and the icon group become
+     flat flex children of .topbar again, then use `order` to restore the
+     original left-to-right sequence regardless of where each element now
+     sits in the DOM. The icon group stays one box (it carries the pill
+     border), so it is ordered as a unit. */
   .topbar{
     flex-direction:row;
     /* nowrap (the default) would squeeze the share banner onto the same
@@ -1790,11 +2215,15 @@ html,body{
     justify-content:space-between;
     padding:18px 20px 28px;
     /* 12px -> 8px: the flattened row's only spacing mechanism, so this is what
-       sets both wordmark-to-chips and the gaps inside the icon cluster. */
+       sets the spacing between the wordmark, chips and icon group. */
     gap:8px;
   }
+  /* .topbar-icons itself stays a real box (not display:contents) now --
+     it's one joined button group, and a group needs a box to draw its
+     own shared pill/border around. Only .topbar-row1 still flattens, so
+     the wordmark and the icon group can each take their own `order`
+     among .chips/.filter-banner as direct children of .topbar. */
   .topbar-row1{ display:contents; }
-  .topbar-icons{ display:contents; }
   /* Scoped to the top bar -- unscoped, this also reorders .mkt-nav
      .wordmark on the static pages, which has no order of its own. */
   .topbar .wordmark{ order:1; }
@@ -1808,10 +2237,20 @@ html,body{
      tests/e2e/chips-reachable.spec.mts. */
   .chips{ order:2; max-width:72vw; }
   /* Tightened to buy the row back some width. */
-  .chip{ font-size:0.68rem; letter-spacing:0.04em; padding:6px 11px; }
+  .chip,
+  .palette-trigger{ font-size:0.68rem; letter-spacing:0.04em; padding:6px 11px; }
   /* Same slot as the chips it replaces -- never both up. flex:1 absorbs
      the row's free space, keeping the icon group together. */
   .filter-banner{ order:2; flex:1; justify-content:flex-start; padding:0; }
+  /* Its own line below the whole row, same "claim the whole line" trick
+     .share-banner uses (width:100% leaves no room to share a line, so
+     flex-wrap puts it on the next one) -- order:7 is past every other
+     ordered child here (the icon group is the highest at 3), so it
+     always falls after the row regardless of which slot (chips vs.
+     filter-banner) is active. Needed because .filter-banner-card is a
+     sibling of .filter-banner, not nested inside it -- see its own rule's
+     comment for why a row-flex item couldn't host it. */
+  .filter-banner-card{ width:100%; order:7; }
   /* `margin-left:auto` here broke the lightbox (Playwright: art frame
      never stable) by letting space-between scatter the icons once
      neither .chips nor .filter-banner was present to absorb it. Fixed by
@@ -1822,19 +2261,12 @@ html,body{
      and ::after isn't matched by it, so this can't become an invisible
      click target over the artwork. */
   body.search-panel-open .topbar::after{ content:""; order:2; flex:1; }
-  /* Smaller footprint for the four icons -- every pixel here is a pixel
-     the chips don't have. Spacing comes from .topbar's own `gap`,
-     tightened below; an explicit margin here would ADD to that gap. */
-  .music-toggle, .search-toggle, .discover-toggle, .collection-toggle{
-    width:30px; height:30px;
-  }
-  .music-toggle{ order:3; }
+  /* Smaller segments -- every pixel here is a pixel the chips don't have. */
+  .topbar-icons{ order:3; }
+  .topbar-icons > button{ width:34px; height:30px; }
   /* Same reason, unsearched state: chips grow to fill rather than
      relying on max-width happening to be wide enough. */
   .chips{ flex:1; }
-  .search-toggle{ order:4; }
-  .discover-toggle{ order:5; }
-  .collection-toggle{ order:6; }
 
   .art-frame{ padding:110px 60px 230px; }
   .caption{ padding:90px 40px calc(36px + env(safe-area-inset-bottom)); }
@@ -2060,11 +2492,69 @@ html,body{
 .about-list li{ margin-bottom:14px; }
 .about-list li:last-child{ margin-bottom:0; }
 .about-list strong{ color:var(--text); font-weight:600; }
+.community-h3{
+  font-family:var(--sans);
+  font-weight:600;
+  font-size:0.94rem;
+  color:var(--text);
+  margin:24px 0 12px;
+}
+.community-tier{
+  font-family:var(--sans);
+  font-size:0.8rem;
+  letter-spacing:0.04em;
+  text-transform:uppercase;
+  color:var(--ink-soft);
+  margin:16px 0 8px;
+}
+.community-contributors,
+.community-donors{
+  list-style:none;
+  margin:0;
+  padding:0;
+}
+.community-contributors{
+  display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(96px, 1fr));
+  gap:16px 12px;
+}
+.community-contributors a{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:6px;
+  font-family:var(--sans);
+  font-size:0.8rem;
+  color:var(--ink-soft);
+  text-decoration:none;
+  overflow-wrap:anywhere;
+  text-align:center;
+}
+.community-contributors a:hover,
+.community-contributors a:focus-visible{ color:var(--text); }
+.community-contributors img{
+  width:64px;
+  height:64px;
+  border-radius:50%;
+  background:var(--surface-deep);
+  border:1px solid var(--hairline);
+}
+.community-donors{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px 20px;
+  font-family:var(--sans);
+  font-size:0.94rem;
+  color:var(--text);
+}
 /* Inline links in body copy. The About page leans on these more than any other
    page -- terms, support and submit all appear mid-sentence -- so they need to
-   read as links without shouting over the prose. */
+   read as links without shouting over the prose. .legal-meta carries one too:
+   a translated legal page's pointer to the English original. */
 .about-list a,
-.about-body a{
+.about-body a,
+.community-h3 a,
+.legal-meta a{
   color:var(--gold-soft);
   text-decoration:underline;
   text-underline-offset:3px;
@@ -2072,9 +2562,11 @@ html,body{
   transition:color 0.2s ease, text-decoration-color 0.2s ease;
 }
 .about-list a:hover,
-.about-body a:hover{ color:#fff; text-decoration-color:rgba(255,255,255,0.6); }
+.about-body a:hover,
+.community-h3 a:hover,
+.legal-meta a:hover{ color:#fff; text-decoration-color:rgba(255,255,255,0.6); }
 @media (prefers-reduced-motion: reduce){
-  .about-list a, .about-body a{ transition:none; }
+  .about-list a, .about-body a, .community-h3 a, .legal-meta a{ transition:none; }
 }
 
 /* .meta-license-link: moved to css/components/tranquilo-detail-modal.css */
@@ -2285,7 +2777,8 @@ html,body{
   transform:translateY(2px);
 }
 
-#chipsMoreMenu{
+#chipsMoreMenu,
+#languageMenu{
   position:absolute;
   /* top/left are set in JS at open time, anchored to the More button -- see
      positionChipsMenu(). These are only the pre-measurement fallback. */
@@ -2306,7 +2799,8 @@ html,body{
   backdrop-filter: blur(8px);
   box-shadow:0 18px 40px rgba(0,0,0,0.45);
 }
-#chipsMoreMenu[hidden]{ display:none; }
+#chipsMoreMenu[hidden],
+#languageMenu[hidden]{ display:none; }
 /* Left-aligned and full width in here: this is a list to read down, not a row
    to scan across, so the pill shape the row uses would be the wrong affordance.
 
@@ -2315,7 +2809,8 @@ html,body{
    outlines saying the same thing. The border stays in the box model as
    transparent rather than being removed, so hovering does not shift the row by
    a pixel. */
-#chipsMoreMenu .chip{
+#chipsMoreMenu .chip,
+#languageMenu .chip{
   width:100%;
   text-align:left;
   border-radius:8px;
@@ -2324,7 +2819,8 @@ html,body{
   background:transparent;
   backdrop-filter:none;
 }
-#chipsMoreMenu .chip:hover{
+#chipsMoreMenu .chip:hover,
+#languageMenu .chip:hover{
   background:rgba(255,255,255,0.08);
   border-color:transparent;
   color:#fff;
@@ -2335,6 +2831,13 @@ html,body{
   background:var(--gold);
   border-color:var(--gold);
 }
+/* The language the page is in now, like the active filter above. */
+#languageMenu .chip.active{
+  background:var(--gold);
+  border-color:var(--gold);
+}
+/* A short list of names: no need for the More menu's 200px minimum. */
+#languageMenu{ min-width:0; }
 
 /* The bookmark is the only route into the collection, so it carries the
    count the old "My Collection (n)" chip used to show. */
@@ -2362,15 +2865,11 @@ html,body{
 /* Empty is a state, not a zero. Nothing saved means nothing to say. */
 .collection-toggle:not(.has-items) .collection-count{ display:none; }
 
-/* Active matches an active category chip exactly, because it is doing the same
-   job -- filtering the feed -- and looked like a different kind of control. */
+/* background/color for .active come from .topbar-icons button.active
+   (the shared button-group rule) -- this only adds what's unique to the
+   bookmark specifically. */
 .collection-toggle.active .collection-count{ text-shadow:none; }
-.collection-toggle.active{
-  background:var(--gold);
-  color:#fff;
-  border-color:var(--gold);
-  font-weight:500;
-}
+.collection-toggle.active{ font-weight:500; }
 
 /* Must come AFTER .intro-lockup-wrap's own --lockup-w: same specificity, so
    source order decides which value wins. */
@@ -2397,6 +2896,21 @@ html,body{
 
 /* Pre-launch state: a line of text, not a disabled button -- a button that
    can't be pressed invites a press and then refuses it. */
+.support-patreon{
+  display:block;
+  margin:0 auto 26px;
+  max-width:420px;
+  text-align:center;
+}
+.support-patreon .support-strip-soon{ display:inline-block; }
+.support-patreon-body{
+  font-family:var(--sans);
+  font-weight:300;
+  font-size:0.92rem;
+  line-height:1.6;
+  color:var(--ink-soft);
+  margin:0 0 14px;
+}
 .support-strip-soon{
   font-family:var(--sans);
   font-size:0.76rem;
@@ -2434,11 +2948,13 @@ html,body{
 /* The fourth top-bar icon fell off a narrow phone -- the wordmark's own
    growth (icon + letterspaced caps) took its space. Same collapse the bar
    already does on scroll, just also triggered by narrow width. Placed
-   after .topbar.compact so it wins in both directions. */
+   after .topbar.compact so it wins in both directions. The
+   .topbar-icons gap reduction this used to need is gone along with the
+   gap itself -- the button group's four buttons sit edge-to-edge now,
+   separated by a hairline divider instead of flex gap. */
 @media (max-width: 400px){
   .topbar .wordmark span{ max-width:0; opacity:0; }
   .topbar .wordmark{ gap:0; }
-  .topbar-icons{ gap:12px; }
 }
 
 /* ---------- Donations gate ----------

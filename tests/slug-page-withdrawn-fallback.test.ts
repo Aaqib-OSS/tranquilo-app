@@ -86,9 +86,11 @@ describe("/v/{slug} for a delisted (source withdrew it) item", () => {
     );
     // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting on app.ts's literal source text, not an interpolation.
     expect(renderPageBody).toContain('href="${escapeHtml(opts.redirectUrl)}"');
-    // The <script> redirect uses JSON.stringify() on the raw value, which
-    // already produces a safe JS string literal.
-    expect(renderPageBody).toContain("JSON.stringify(opts.redirectUrl)");
+    // The redirect runs from an external file that follows the link, so no
+    // URL is ever written into a <script>.
+    expect(renderPageBody).toContain('<a id="go" href=');
+    expect(renderPageBody).toContain('<script src="/redirect.js" defer>');
+    expect(renderPageBody).not.toContain("location.replace");
   });
 
   it("renderPage's link label is parameterized, not hardcoded to the homepage wording", () => {
