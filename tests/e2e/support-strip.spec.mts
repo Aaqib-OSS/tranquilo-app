@@ -318,6 +318,7 @@ test.describe("the homepage newsletter modal", () => {
     expect(posted).toEqual({
       email: "reader@example.com",
       source: "homepage_newsletter",
+      locale: "en",
     });
   });
 
@@ -353,7 +354,7 @@ test.describe("site navigation after the nav/footer trim", () => {
     "about",
     "submit",
     "get-involved",
-    "pro",
+    "curator",
     "terms",
     "privacy",
     "support",
@@ -376,7 +377,7 @@ test.describe("site navigation after the nav/footer trim", () => {
       await expect(page.locator(".mkt-footer-links a")).toHaveText([
         "Feedback",
         "Terms & Privacy",
-        "Pro Waitlist",
+        "Tranquilo Curator Waitlist",
       ]);
 
       // A stray mailto: would quietly reinstate an address nobody is watching.
@@ -400,6 +401,26 @@ test.describe("site navigation after the nav/footer trim", () => {
     await expect(page).toHaveURL(/privacy\.html/);
   });
 });
+
+test("the waitlist page names the paid tier Tranquilo Curator", async ({
+  page,
+}) => {
+  // The tier was renamed from "Pro", and its page moved from pro.html.
+  await stubBackend(page);
+  await page.goto("/pages/curator.html");
+  await expect(page).toHaveTitle("Tranquilo Curator");
+  await expect(page.locator("h1")).toContainText("Tranquilo Curator");
+  const main = await page.locator("main").innerText();
+  expect(main).not.toMatch(/\bPro\b/);
+});
+
+// Answers are collapsed; read them the way a visitor would, opened.
+async function openFaqText(page: Page): Promise<string> {
+  for (const question of await page.locator(".faq-item summary").all()) {
+    await question.click();
+  }
+  return page.locator(".faq-list").innerText();
+}
 
 test.describe("About page", () => {
   test.beforeEach(async ({ page }) => {
@@ -443,7 +464,7 @@ test.describe("About page", () => {
   test("bug reports route to the feedback form, not an email", async ({
     page,
   }) => {
-    const faq = await page.locator(".faq-list").innerText();
+    const faq = await openFaqText(page);
     expect(faq).toMatch(/feedback form/i);
     await expect(page.locator("main a[href^='mailto:']")).toHaveCount(0);
   });
@@ -453,7 +474,7 @@ test.describe("About page", () => {
   }) => {
     // If the FAQ omits a licence the form accepts, someone self-rejects a
     // valid collection.
-    const faq = await page.locator(".faq-list").innerText();
+    const faq = await openFaqText(page);
     await page.goto("/pages/submit.html");
     const offered = await page
       .locator("#licenseType option")
@@ -489,6 +510,7 @@ test.describe("About page", () => {
     expect(posted).toEqual({
       email: "reader@example.com",
       source: "feature_notify",
+      locale: "en",
     });
   });
 
@@ -535,7 +557,7 @@ test.describe("logo", () => {
     "about",
     "submit",
     "get-involved",
-    "pro",
+    "curator",
     "terms",
     "privacy",
     "support",
@@ -1014,19 +1036,25 @@ test.describe("responsive overflow", () => {
       ).toBeLessThanOrEqual(0);
     });
 
-    test(`${w}px: all four top-bar icons fit`, async ({ page }) => {
+    test(`${w}px: every top-bar icon fits`, async ({ page }) => {
       // The bookmark overflowed by 56px at 320: the wordmark grew from
       // plain "Tranquilo" to a tulip plus letterspaced caps and took the
       // collection button's space with it.
       await page.setViewportSize({ width: w, height: 800 });
       await gotoFeed(page);
-      const shown = await page.evaluate(() => {
+      // Counted against however many there are -- the language globe
+      // joined the original four.
+      const { shown, total } = await page.evaluate(() => {
         const vw = window.innerWidth;
-        return [...document.querySelectorAll(".topbar-icons button")].filter(
-          (b) => b.getBoundingClientRect().right <= vw + 0.5,
-        ).length;
+        const all = [...document.querySelectorAll(".topbar-icons button")];
+        return {
+          total: all.length,
+          shown: all.filter((b) => b.getBoundingClientRect().right <= vw + 0.5)
+            .length,
+        };
       });
-      expect(shown, `an icon is off-screen at ${w}px`).toBe(4);
+      expect(total).toBeGreaterThan(0);
+      expect(shown, `an icon is off-screen at ${w}px`).toBe(total);
     });
   }
 

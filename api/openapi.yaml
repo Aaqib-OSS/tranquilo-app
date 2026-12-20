@@ -5,13 +5,33 @@ info:
     Vercel Serverless Functions backing tranquilo.art. Every function under
     api/ is documented here (public routes and internal Vercel Cron
     endpoints alike) -- see CONVENTIONS.md for why these stay one file per
-    route rather than a framework. Not machine-verified against the
-    handlers (no contract-testing setup exists yet) -- kept in sync by hand
-    as routes change; treat a mismatch as this file being stale, not the
-    handler.
+    route rather than a framework. Kept in sync by hand as routes change;
+    treat a mismatch as this file being stale, not the handler. The locale
+    and translation contract (`x-supported-locales`,
+    `x-translatable-fields`, `Translated`) is checked against the code by
+    tests/openapi-locale-contract.test.ts.
+
+
+    **Versioning and deprecation.** `info.version` follows semantic
+    versioning, and the `/v1/` routes are the stable contract for keyed
+    integrators. Within a major version the API MAY add endpoints, optional
+    parameters, response fields, enum values, locales and translatable
+    fields, so clients MUST ignore fields they do not recognise. Removing or
+    renaming a documented field, parameter, shape or route, changing a
+    field's type or meaning, or making an optional parameter required is a
+    breaking change and MUST ship as a new major version (`/v2/`). Fixing
+    behaviour that contradicts this document is not a breaking change.
+
+
+    A feature slated for removal is deprecated first. From the day it is
+    announced, its responses SHOULD carry a `Deprecation` header and, once a
+    removal date is set, a `Sunset` header with that date. The notice period
+    between announcement and removal MUST be at least 90 days. The previous
+    major version MUST keep working for at least 90 days after its successor
+    is released. Each deprecation and removal is recorded in CHANGELOG.md.
   version: "1.0.0"
   license:
-    name: UNLICENSED
+    name: Private. Terms are provided with API access.
 servers:
   - url: https://tranquilo.art
     description: Production
@@ -20,7 +40,7 @@ tags:
   - name: catalogue
     description: The live art catalogue and its derived facets/search
   - name: sharing
-    description: Per-artwork/per-storyline share pages and preview images
+    description: Per-artwork/per-storyline/per-shelf share pages and preview images
   - name: engagement
     description: Analytics, waitlists, feedback and collection submissions
   - name: cron
@@ -38,40 +58,85 @@ paths:
       operationId: getItems
       description: >-
         One endpoint for every shape of "what's in the catalogue" question:
-        a page of full item rows, the lightweight order manifest, a shuffled
-        feed page, an explicit id lookup, or one of three bounded
-        aggregates (facets/suggest/correction). Exactly one of `shape`,
-        `ids`, or the plain filter+paging parameters applies per request --
-        see the individual parameter descriptions for how they interact.
-        There is no longer an unpaginated "give me everything" response;
-        omitting both `limit`/`cursor` and `shape=manifest` is a 400.
+        a shuffled page of the lightweight order manifest, an explicit id
+        lookup, a count, or one of the bounded aggregates
+        (facets/suggest/correction). Full item rows are served only by `keys`
+        or `ids` lookups. A request that is neither a lookup, a shuffled
+        manifest page, a count, nor one of the other shapes is a 400.
       parameters:
         - name: shape
           in: query
           description: >-
-            Selects a whole-catalogue aggregate or the paging-exempt order
-            manifest instead of a page of full rows. `manifest` returns
-            every live item's identity/facets (paged only when combined
-            with `order=shuffle`); `facets`/`suggest`/`correction` return
+            Selects a whole-catalogue aggregate or the order manifest
+            instead of a page of full rows. `manifest` returns a page of
+            live items' identity/facets and requires `order=shuffle`;
+            `facets`/`suggest`/`correction` return
             answers bounded by distinct-value count, not catalogue size;
             `storylines`/`storyline`/`shelves`/`music`/`heroes` dispatch to a
             different table entirely (see below) and take no other
-            catalogue filter.
+            catalogue filter. `print_region` returns the visitor's
+            country (from the request's geolocation) and the print-on-demand
+            region it belongs to, as `{ country, region }`, either of which
+            may be null; it is never cached at the edge. `vocabulary` lists
+            every controlled-vocabulary value with its display label in the
+            requested `locale` (English without one) and takes no other
+            parameter; see `VocabularyLabels`. `detail` returns one item's
+            curated text (caption, grounding sources, cast, plot twist) and
+            requires `key`; see `ItemDetail`. It has a per-visitor request
+            budget of its own, apart from the page budget. `print_quote`
+            returns the price and approximate delivery of one print for an
+            artwork shipped to a country, as `{ available, total, item,
+            delivery, currency, minDays, maxDays, madeIn }`, or
+            `{ available: false }` where it cannot be delivered. It requires
+            `key`, `product` and `country`, has a per-visitor request budget
+            of its own, and is never cached at the edge.
           schema:
             type: string
-            enum: [manifest, facets, suggest, correction, count, storylines, storyline, shelves, music, heroes]
-        - name: ids
+            enum: [manifest, facets, suggest, correction, count, storylines, storyline, shelves, music, heroes, print_region, print_quote, vocabulary, detail]
+        - name: keys
           in: query
           description: >-
-            Repeated params (`?ids=a&ids=b`), never comma-joined -- some
-            native ids contain a literal comma. Resolves exactly these
-            items regardless of any other filter; short-circuits
-            everything else in this list. Max 500 per request.
+            Repeated `source:native_id` params (`?keys=met:1&keys=npm:U:15646`),
+            split on the first colon -- native ids may contain one. Resolves
+            exactly these items regardless of any other filter; short-circuits
+            everything else in this list. Native ids repeat across sources,
+            so this is the lookup to use when the source is known. Max 100
+            per request; not combinable with `ids`.
           schema:
             type: array
             items: { type: string }
           style: form
           explode: true
+        - name: ids
+          in: query
+          description: >-
+            Repeated params (`?ids=a&ids=b`), never comma-joined -- some
+            native ids contain a literal comma. Resolves every live item
+            with these native ids, from any source, regardless of any other
+            filter; short-circuits everything else in this list. Max 100
+            per request.
+          schema:
+            type: array
+            items: { type: string }
+          style: form
+          explode: true
+        - name: key
+          in: query
+          description: >-
+            Required with `shape=detail` and `shape=print_quote` -- one
+            `source:native_id`, split on the first colon.
+          schema: { type: string }
+        - name: product
+          in: query
+          description: Required with `shape=print_quote`.
+          schema:
+            type: string
+            enum: [mini_print, poster, framed, tote, mug]
+        - name: country
+          in: query
+          description: >-
+            Required with `shape=print_quote` -- a two-letter country code.
+          schema: { type: string }
         - name: id
           in: query
           description: Required with `shape=storyline` -- the storyline id to fetch.
@@ -79,7 +144,8 @@ paths:
         - name: q
           in: query
           description: >-
-            Free-text search (title/artist/medium/tags/bio/date,
+            Free-text search (title/artist/medium/tags/bio/date/place of
+            production,
             diacritic-folded substring match) when used as a filter, or the
             partial query being autocompleted when combined with
             `shape=suggest`/`shape=correction`.
@@ -104,7 +170,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [met, smithsonian, cleveland, commons, europeana]
+            enum: [met, smithsonian, cleveland, commons, europeana, npm, wellcome, nga, tepapa, mia, aic, tainacan]
         - name: subject_type
           in: query
           schema: { type: string }
@@ -126,33 +192,87 @@ paths:
           schema: { type: number }
         - name: limit
           in: query
-          description: Page size. Default 60, max 200.
+          description: Manifest page size. Default 60, max 200.
           schema: { type: integer, minimum: 1, maximum: 200, default: 60 }
         - name: cursor
           in: query
           description: >-
             Opaque continuation token from a previous page's `next_cursor`.
-            Not valid together with `shape=manifest` (the plain,
-            non-shuffled manifest is never paged).
           schema: { type: string }
+        - name: locale
+          in: query
+          description: >-
+            Language to return content in, as one of `x-supported-locales`
+            (e.g. "pt-BR"), matched case-insensitively; an unknown code is a
+            400. `Accept-Language` is not read, so a response depends only on
+            the URL. Without `locale`, no field is translated.
+
+
+            Applies to item rows (full and manifest), `shape=storyline` and
+            `shape=shelves`. An item's translatable fields are listed under
+            `x-translatable-fields` on `Item`. A field is replaced only by a
+            human-reviewed translation (or the source's own text in that
+            language) of its current text, trying the requested locale and
+            then English; machine drafts are never served, and a translation
+            of text that has since changed is hidden, not served stale. Every
+            replaced field is listed under the object's `translated`.
+
+
+            `medium`, `culture`, `place_of_origin`, `artist_nationality` and
+            `tags` are translated per term: one reviewed translation of a
+            term applies to every item that uses it, following the item's own
+            capitalization. `tags` is translated per comma-separated tag, and
+            a tag without a translation keeps its source text. A translation
+            written for one item wins over a term's.
+
+
+            Source text is as supplied by the institution, in whatever
+            language that is, and there is no per-item source-language
+            field. A request for `en` can therefore return Portuguese for a
+            Portuguese-source item until an English translation exists.
+
+
+            With `q`, a `locale` request also matches that locale's reviewed
+            translations of `medium`, `tags` and `place_of_origin`, in
+            addition to source text. With `shape=suggest` and
+            `shape=correction`, it also offers them, in place of a source
+            medium or tag that has one.
+
+
+            Adding a locale, a translatable field or a `translated` key is
+            not a breaking change; removing or renaming one is.
+          schema: { type: string }
+          x-supported-locales: [en, pt-BR]
+        - name: coverage
+          in: query
+          description: >-
+            `1`, with `shape=facets` and a `locale`, adds `translation` to the
+            facets answer: for each translatable field, how many live items
+            have a value and how many of those are served translated in that
+            locale. Without a `locale` it is a 400. Counts the requested
+            locale only, not the English fallback, and uses the rules
+            `locale` serves under (a reviewed term or an approved translation
+            of the current text; for `tags`, every tag translated). A field
+            the source already supplies in that language counts as not
+            translated.
+          schema: { type: string, enum: ["1"] }
       responses:
         "200":
           description: >-
-            Shape depends on the request -- see the four response schemas
-            below (page, manifest array, aggregate, or lookup-with-missing).
+            Shape depends on the request -- see the response schemas below
+            (page, manifest page, aggregate, or lookup-with-missing).
           content:
             application/json:
               schema:
                 oneOf:
-                  - $ref: "#/components/schemas/ItemPage"
                   - $ref: "#/components/schemas/ItemLookupResult"
-                  - type: array
-                    items: { $ref: "#/components/schemas/ManifestItem" }
                   - $ref: "#/components/schemas/ShuffledManifestPage"
                   - $ref: "#/components/schemas/FacetsResult"
                   - $ref: "#/components/schemas/SuggestResult"
                   - $ref: "#/components/schemas/CorrectionResult"
                   - $ref: "#/components/schemas/CountResult"
+                  - $ref: "#/components/schemas/VocabularyLabels"
+                  - $ref: "#/components/schemas/ItemDetailResult"
                   - $ref: "#/components/schemas/StorylineIndexEntry"
                   - $ref: "#/components/schemas/Storyline"
                   - type: array
@@ -162,17 +282,101 @@ paths:
                     items: { $ref: "#/components/schemas/HeroPoolEntry" }
         "400":
           description: >-
-            Caller error -- a malformed/too-large `ids` list, a malformed
-            cursor, an out-of-range `start`, an unwhitelisted facet, or
-            omitting both paging and `shape=manifest`.
+            Caller error -- a malformed or too-large `keys` or `ids` list,
+            both given at once, a malformed cursor, an out-of-range `start`,
+            an unwhitelisted facet, a full-row request that is not a
+            lookup, or `shape=manifest`
+            without `order=shuffle`.
           content:
             application/json: { schema: { $ref: "#/components/schemas/Error" } }
         "404":
-          description: '`shape=storyline` with an `id` that doesn''t exist.'
+          description: '`shape=storyline` with an `id` that doesn''t exist, or `shape=detail` with a `key` that is not a live item.'
           content:
             application/json: { schema: { $ref: "#/components/schemas/Error" } }
         "500":
           description: DATABASE_URL not configured, or the query itself failed.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+
+  /v1/items:
+    get:
+      tags: [catalogue]
+      summary: Query the catalogue with an API key
+      operationId: getKeyedItems
+      security: [{ apiKey: [] }]
+      description: >-
+        The keyed tier of `/api/items`: the same query parameters and shapes
+        for catalogue queries (lookups, pages, manifest, facets, suggest,
+        correction, count, detail), answered under a per-key quota instead of
+        the per-visitor budget. Full item rows carry an extra `keyed` object.
+        Responses are never cached (`Cache-Control: private, no-store`).
+
+        `shape=listing` is the one shape that exists only here, for partner
+        and internal keys (a community key gets a 403). It returns one light
+        row per live item, `{key, updated_at}`, ordered by `updated_at` then
+        `key`, at most 100 per page; follow `next_cursor` until it is null.
+        Each `key` is the `source:native_id` form `?keys=` accepts, so a page
+        is exactly one full-row lookup. Quota is charged by page size.
+
+        To follow changes, pass `updated_since` (an ISO 8601 time with a
+        zone). The listing then also reports items that left the catalogue as
+        `{key, updated_at, removed: true}`, with no reason given. A client
+        that finishes a listing or a change feed SHOULD keep the last
+        `updated_at` it saw, and start the next change feed a few minutes
+        before it, applying rows idempotently by `key`: a write that is still
+        committing can carry a slightly earlier time than one already served.
+
+        `updated_at` moves when an item's content changes. It does not move
+        for pipeline bookkeeping: a feed reshuffle (`shuffle_key`), a rules
+        re-run (`rules_version`) or a source recheck (`source_verified_at`).
+
+        Shapes that are not catalogue queries (`storylines`, `storyline`,
+        `set_of_works`, `set_of_work`, `shelves`, `music`, `heroes`,
+        `vocabulary`, `print_region`) are a 400; use `/api/items` for those.
+        Keys are issued by hand; send one as `Authorization: Bearer <key>`.
+      responses:
+        "200":
+          description: Same shapes as `/api/items`, with `keyed` on full item rows.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/KeyedItemLookupResult"
+                  - $ref: "#/components/schemas/ShuffledManifestPage"
+                  - $ref: "#/components/schemas/FacetsResult"
+                  - $ref: "#/components/schemas/SuggestResult"
+                  - $ref: "#/components/schemas/CorrectionResult"
+                  - $ref: "#/components/schemas/CountResult"
+                  - $ref: "#/components/schemas/ItemDetailResult"
+                  - $ref: "#/components/schemas/ListingPage"
+        "400":
+          description: Caller error, as for `/api/items`, or a shape with no keyed form.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+        "401":
+          description: Missing, unknown or revoked key.
+          headers:
+            WWW-Authenticate: { schema: { type: string } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+        "403":
+          description: '`shape=listing` with a community key.'
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+        "404":
+          description: '`shape=detail` with a `key` that is not a live item.'
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+        "429":
+          description: The key's quota is spent. `Retry-After` gives seconds.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+        "503":
+          description: >-
+            The key or its quota could not be checked. The keyed tier fails
+            closed rather than serving unmetered.
           content:
             application/json: { schema: { $ref: "#/components/schemas/Error" } }
 
@@ -222,8 +426,9 @@ paths:
       summary: Add an email to a Resend audience
       operationId: subscribe
       description: >-
-        One capture endpoint for every "leave your email" entry point (Pro
-        waitlist, feature-notify, newsletter opt-in), distinguished by
+        One capture endpoint for every "leave your email" entry point (Tranquilo Curator
+        waitlist, feature-notify, newsletter opt-in, homepage newsletter),
+        distinguished by
         `source`. Re-subscribing under a second source merges into a
         comma-separated `source` property rather than overwriting the
         first.
@@ -238,7 +443,9 @@ paths:
                 email: { type: string, format: email }
                 source:
                   type: string
-                  enum: [pro_waitlist, feature_notify, newsletter_submit]
+                  enum: [pro_waitlist, feature_notify, newsletter_submit, homepage_newsletter]
+                locale:
+                  $ref: "#/components/schemas/RequestLocale"
       responses:
         "200":
           description: Subscribed (or already subscribed -- this call is idempotent).
@@ -309,9 +516,9 @@ paths:
         Registered in Resend's dashboard (RESEND_WEBHOOK_SECRET), not
         called by this site's own client. Signature-verified via Svix
         (svix-id/svix-timestamp/svix-signature headers) against the raw
-        request body. On a bounce/delay/complaint, alerts the ops inbox and
-        posts to the same "Analytics Reports" Linear doc the cron jobs
-        below use; every other event type is acknowledged and ignored.
+        request body. On a bounce/delay/complaint, emails the ops inbox
+        (a failed send returns 500 so Resend retries); every other event
+        type is acknowledged and ignored.
       parameters:
         - name: svix-id
           in: header
@@ -354,10 +561,64 @@ paths:
           content:
             application/json: { schema: { $ref: "#/components/schemas/Error" } }
 
+  /api/webhooks/patreon:
+    post:
+      tags: [engagement]
+      summary: Patreon member webhook
+      operationId: patreonWebhook
+      description: >-
+        Registered in Patreon's developer portal (PATREON_WEBHOOK_SECRET),
+        not called by this site's own client. X-Patreon-Signature is the hex
+        HMAC-MD5 of the raw body. On a members:* or members:pledge:* event,
+        stores the member's name, status and tiers for the About page's
+        patron list; members:delete blanks the stored name. Every other
+        event type is acknowledged and ignored.
+      parameters:
+        - name: X-Patreon-Event
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-Patreon-Signature
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        description: Raw Patreon JSON:API payload whose `data` is a member resource.
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200":
+          description: Event acknowledged (and, for a member event, stored).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  handled:
+                    type: boolean
+                    description: false for an event type other than members:*.
+        "400":
+          description: Unreadable body, or not a member resource.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+        "401":
+          description: Signature verification failed.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "500":
+          description: PATREON_WEBHOOK_SECRET not configured, or the database write failed.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+
   /v/{slug}:
     get:
       tags: [sharing]
-      summary: Per-artwork or per-storyline share page
+      summary: Per-artwork, per-storyline or per-shelf share page
       operationId: getSharePage
       description: >-
         Rewritten from `/v/:slug` (vercel.json) to `/api/v/[slug]`. Serves
@@ -365,12 +626,13 @@ paths:
         `<meta>`/OpenGraph/Twitter Card tags injected in place -- a crawler
         sees a fully-formed preview, a human gets the real running app at a
         real, bookmarkable URL. `/s/{id}` (a storyline) rewrites here too,
-        as slug `s-{id}`.
+        as slug `s-{id}`, and `/shelf/{slug}` (a Discover shelf) as slug
+        `shelf-{slug}`.
       parameters:
         - name: slug
           in: path
           required: true
-          description: '`{source}-{nativeId}` for an artwork (split on the first hyphen only), or `s-{storylineId}` for a storyline.'
+          description: '`{source}-{nativeId}` for an artwork (split on the first hyphen only), `s-{storylineId}` for a storyline, or `shelf-{shelfSlug}` for a shelf (its title slug, or its id for older links).'
           schema: { type: string }
       responses:
         "200":
@@ -395,6 +657,23 @@ paths:
           content:
             text/html: { schema: { type: string } }
 
+  /shelf/{slug}:
+    get:
+      tags: [sharing]
+      summary: Shelf share page (alias)
+      operationId: getShelfSharePageAlias
+      description: Rewrites to `/v/shelf-{slug}` -- see `/v/{slug}`. Accepts the shelf's title slug, or its id for older links.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: See `/v/{slug}`.
+          content:
+            text/html: { schema: { type: string } }
+
   /og/{slug}.png:
     get:
       tags: [sharing]
@@ -405,12 +684,13 @@ paths:
         card via @vercel/og (Satori) -- the artwork's own image tinted with
         its accent color, or a title/caption-only card if the source is
         under a health hold or the image fetch fails. `slug` matching
-        `s-{id}` renders the storyline variant instead.
+        `s-{id}` renders the storyline variant instead, and `shelf-{slug}`
+        the shelf variant (title, work count, one cover image).
       parameters:
         - name: slug
           in: path
           required: true
-          description: '`{source}-{nativeId}`, or `s-{storylineId}` for a storyline card. The `.png` suffix is stripped by the rewrite.'
+          description: '`{source}-{nativeId}`, `s-{storylineId}` for a storyline card, or `shelf-{shelfSlug}` for a shelf card. The `.png` suffix is stripped by the rewrite.'
           schema: { type: string }
       responses:
         "200":
@@ -425,12 +705,14 @@ paths:
   /sitemap.xml:
     get:
       tags: [sharing]
-      summary: Sitemap of every live artwork and static page
+      summary: Sitemap of site pages, categories, shelves and storylines
       operationId: getSitemap
       description: >-
         Generated per-request (rewritten from `/sitemap.xml` to
-        `/api/sitemap`) rather than checked in, since the catalogue changes
-        without a deploy. Quarantined/rejected items are never listed.
+        `/api/sitemap`) rather than checked in, since shelves and storylines
+        change without a deploy. Lists the home page, static pages,
+        `/discover`, category landing pages (/v/category-{slug}), shelves and storylines.
+        Individual artworks are not listed.
       responses:
         "200":
           description: Sitemap XML.
@@ -463,7 +745,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [met, smithsonian, cleveland, commons, europeana]
+            enum: [met, smithsonian, cleveland, commons, europeana, npm, wellcome, nga, tepapa, mia, aic, tainacan]
         - name: id
           in: path
           required: true
@@ -473,15 +755,6 @@ paths:
           in: path
           required: true
           schema: { type: string, enum: [display, lightbox] }
-        - name: origin
-          in: query
-          required: true
-          description: >-
-            The real source-CDN URL to fetch/cache, supplied by
-            api/items.ts's own serialization. Must be https and match an
-            allowlisted host for `source` (Europeana's lightbox tier is the
-            one documented exception -- see the handler's own comment).
-          schema: { type: string, format: uri }
       responses:
         "302":
           description: >-
@@ -501,7 +774,11 @@ paths:
           content:
             image/webp: { schema: { type: string, format: binary } }
         "400":
-          description: Missing/invalid `source`/`id`/`tier`, or a missing/disallowed `origin`.
+          description: Missing/invalid `source`/`id`/`tier`, or the item's stored image URL isn't on an allowlisted host.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+        "404":
+          description: An uncached image for an item that doesn't exist or isn't live.
           content:
             application/json: { schema: { $ref: "#/components/schemas/Error" } }
         "502":
@@ -522,7 +799,7 @@ paths:
       operationId: cronHealthCheck
       description: >-
         Vercel Cron only (see vercel.json's `crons`) -- silent on a healthy
-        run, alerts (email + Linear doc) on a threshold breach. `?op=` also
+        run, emails the maintainer on a threshold breach. `?op=` also
         exposes hand-triggered Blob-cache maintenance operations, dry-run
         by default.
       security: [{ cronSecret: [] }]
@@ -580,37 +857,36 @@ paths:
           content:
             application/json: { schema: { $ref: "#/components/schemas/Error" } }
 
-  /api/cron/analytics-report:
+  /api/cron/restore-drill-reminder:
     get:
       tags: [cron]
-      summary: Monthly/quarterly analytics rollup, posted to Linear
-      operationId: cronAnalyticsReport
+      summary: Quarterly reminder that a database restore drill is due
+      operationId: cronRestoreDrillReminder
       description: >-
-        Vercel Cron only, two schedule entries (`days=30&label=Monthly`,
-        `days=92&label=Quarterly`) hitting this one function. `?healthcheck=1`
-        is a standing, permanent liveness check for the configured
-        LINEAR_API_KEY -- same auth, boolean-only response.
+        Vercel Cron only, on the first day of each quarter. Emails the
+        maintainer the restore-drill checklist. A failed send returns 500
+        rather than being swallowed, since the email is the only output.
       security: [{ cronSecret: [] }]
-      parameters:
-        - name: days
-          in: query
-          schema: { type: integer, default: 30 }
-        - name: label
-          in: query
-          schema: { type: string, default: Report }
-        - name: healthcheck
-          in: query
-          schema: { type: string, enum: ["1"] }
       responses:
         "200":
-          description: Report posted, or (for `?healthcheck=1`) `{ ok, reason? }`.
+          description: Reminder sent.
           content:
             application/json: { schema: { type: object } }
         "401":
           $ref: "#/components/responses/CronUnauthorized"
+        "500":
+          description: Email not configured, or the Resend call failed.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
 
 components:
   securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: >-
+        An API key for the keyed tier (`/v1/items`), issued by hand and shown
+        once. Only a hash is stored on our side.
     cronSecret:
       type: http
       scheme: bearer
@@ -638,9 +914,11 @@ components:
     Item:
       type: object
       description: A full catalogue row, as returned in a paged/lookup response.
+      x-translatable-fields: [title, caption_tea, caption_basic, medium, culture, place_of_origin, artist_nationality, tags]
       properties:
         id: { type: string, description: "native_id" }
-        source: { type: string, enum: [met, smithsonian, cleveland, commons, europeana] }
+        translated: { $ref: "#/components/schemas/Translated" }
+        source: { type: string, enum: [met, smithsonian, cleveland, commons, europeana, npm, wellcome, nga, tepapa, mia, aic, tainacan] }
         title: { type: string, nullable: true }
         artist: { type: string, nullable: true }
         bio: { type: string, nullable: true }
@@ -652,6 +930,10 @@ components:
         date: { type: string, nullable: true }
         medium: { type: string, nullable: true }
         credit: { type: string, nullable: true }
+        photographer:
+          type: string
+          nullable: true
+          description: Who photographed the work, when that's someone other than its maker (e.g. the contributor who photographed a painting). Null for most items.
         tags: { type: array, items: { type: string } }
         img:
           type: string
@@ -660,39 +942,132 @@ components:
           type: string
           description: '/img proxy URL for the lightbox tier.'
         blur_placeholder: { type: string, nullable: true }
+        master_width:
+          type: integer
+          nullable: true
+          description: Pixel width of the source's largest published image. Null until measured.
+        master_height:
+          type: integer
+          nullable: true
+          description: Pixel height of the source's largest published image. Null until measured.
         url: { type: string, nullable: true, description: Outbound link to the source institution's own page. }
         license: { type: string, nullable: true }
         category: { type: string, nullable: true }
         region_primary: { type: string, nullable: true }
         region_alt: { type: array, items: { type: string } }
+        place_of_origin: { type: string, nullable: true, description: "The source's own free-text place of production, as stored. Searchable via `q`; not a facet." }
         timeframe: { type: string, nullable: true }
         media_type: { type: string, nullable: true }
         palette: { type: string, nullable: true }
         subject_type: { type: string, nullable: true }
         accentColor: { type: string, nullable: true }
         contains_nudity: { type: boolean }
-        caption_tea: { type: string, nullable: true }
         caption_basic: { type: string, nullable: true }
         tea_voice_status: { type: string, nullable: true }
-        tea_voice_eligible: { type: boolean }
-        tea_voice_sources:
-          type: array
-          nullable: true
-          items:
-            type: object
-            properties: { text: { type: string }, url: { type: string } }
-        cast: {}
-        cast_context: {}
         cast_tier: { type: string, nullable: true }
         storyline_ids: { type: array, items: { type: string } }
         set_of_work_id: { type: string, nullable: true }
         twist_category: { type: string, nullable: true }
         twist_hook: { type: string, nullable: true }
-        twist_story: { type: string, nullable: true }
-        twist_confidence: { type: number, nullable: true }
-        twist_source_url: { type: string, nullable: true }
-        music_mood: { type: string, nullable: true }
         shuffle_key: { type: number }
+    KeyedItem:
+      description: An `Item` plus what the keyed tier adds.
+      allOf:
+        - $ref: "#/components/schemas/Item"
+        - type: object
+          properties:
+            keyed:
+              type: object
+              description: >-
+                Stored provenance values. More fields are added here over
+                time; adding one is not a breaking change.
+              properties:
+                source_verified_at: { type: string, format: date-time, nullable: true }
+                rules_version: { type: integer, nullable: true }
+                external_ids:
+                  type: object
+                  nullable: true
+                  description: >-
+                    Identifiers for the work and its makers in other systems,
+                    as captured from the source. Null when none was captured.
+                  properties:
+                    accession: { type: string }
+                    wikidata: { type: string, example: Q5598 }
+                    creators:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          ulan: { type: string, example: "500115" }
+                          wikidata: { type: string, example: Q5598 }
+                source_meta:
+                  type: object
+                  nullable: true
+                  description: >-
+                    Facts as the source states them, kept apart from the
+                    harmonized fields. Null when none was captured.
+                  properties:
+                    date_start: { type: integer }
+                    date_end: { type: integer }
+                    dimensions: { type: string }
+                license_url:
+                  type: string
+                  format: uri
+                  nullable: true
+                  description: >-
+                    Where the item's `license` is published, for the credit
+                    line. Null when the licence has no single published text
+                    (for example a CC BY stored without a version).
+    KeyedItemLookupResult:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/KeyedItem" }
+        missing:
+          type: array
+          items: { type: string }
+    ItemDetailResult:
+      type: object
+      description: '`?shape=detail&key=...` -- the curated text for one item.'
+      required: [item]
+      properties:
+        item: { $ref: "#/components/schemas/ItemDetail" }
+    ItemDetail:
+      type: object
+      description: >-
+        The curated text and palette buckets of an item, served one item at a
+        time and only by `?shape=detail` -- item rows carry none of it, only
+        `cast_tier`, `twist_category` and `twist_hook`. `caption_tea` is translated under
+        `locale` like any item row.
+      properties:
+        caption_tea: { type: string, nullable: true }
+        tea_voice_sources:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              text: { type: string }
+              url: { type: string }
+              publication:
+                type: object
+                description: A book the claim draws on. Present only with a link to where a reader can get it.
+                properties:
+                  title: { type: string }
+                  author: { type: string, nullable: true }
+                  publisher: { type: string, nullable: true }
+                  year: { type: integer, nullable: true }
+                  pages: { type: string, nullable: true }
+                  url: { type: string, description: Publisher page if in print, otherwise a library catalogue record. }
+        cast: {}
+        cast_context: {}
+        twist_story: { type: string, nullable: true }
+        twist_source_url: { type: string, nullable: true }
+        palette_buckets:
+          type: array
+          description: The palette buckets the work was classified into, served only here and never on item rows.
+          items: { type: string }
     ManifestItem:
       type: object
       description: The lightweight order-manifest shape (`?shape=manifest`) -- identity and facets only, no heavy text/image fields.
@@ -700,6 +1075,7 @@ components:
         id: { type: string }
         source: { type: string }
         title: { type: string, nullable: true }
+        translated: { $ref: "#/components/schemas/Translated" }
         artist: { type: string, nullable: true }
         category: { type: string, nullable: true }
         timeframe: { type: string, nullable: true }
@@ -713,23 +1089,15 @@ components:
         contains_nudity: { type: boolean }
         twist_category: { type: string, nullable: true }
         shuffle_key: { type: number }
-    ItemPage:
-      type: object
-      properties:
-        items: { type: array, items: { $ref: "#/components/schemas/Item" } }
-        next_cursor:
-          type: string
-          nullable: true
-          description: Pass back as `?cursor=` to continue; null means this was the last page.
     ItemLookupResult:
       type: object
-      description: 'Response to an explicit `?ids=` lookup.'
+      description: 'Response to an explicit `?keys=` or `?ids=` lookup.'
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Item" } }
         missing:
           type: array
           items: { type: string }
-          description: Requested ids that resolved to nothing (quarantined, rejected, or never existed).
+          description: Requested keys or ids, as given, that resolved to nothing (quarantined, rejected, or never existed).
     ShuffledManifestPage:
       type: object
       description: '`?shape=manifest&order=shuffle` -- a page of the manifest in shuffled order.'
@@ -739,6 +1107,30 @@ components:
           type: string
           nullable: true
           description: Null once the session has seen the whole live catalogue exactly once.
+    ListingPage:
+      type: object
+      description: '`/v1/items?shape=listing` -- a page of items by change time, partner and internal keys only.'
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [key, updated_at]
+            properties:
+              key: { type: string, description: 'source:native_id, as `?keys=` takes it.' }
+              updated_at:
+                type: string
+                format: date-time
+                description: UTC, always six fractional digits.
+              removed:
+                type: boolean
+                enum: [true]
+                description: Present only with `updated_since`, for an item that is no longer in the catalogue.
+        next_cursor:
+          type: string
+          nullable: true
+          description: Null on the last page.
     FacetsResult:
       type: object
       description: >-
@@ -786,6 +1178,21 @@ components:
             type: object
             properties: { value: { type: string }, count: { type: integer } }
         total: { type: integer }
+        translation:
+          type: object
+          description: Only present for `coverage=1` with a `locale`.
+          required: [locale, fields]
+          properties:
+            locale: { type: string }
+            fields:
+              type: object
+              description: One entry per translatable field (`x-translatable-fields` on `Item`).
+              additionalProperties:
+                type: object
+                required: [items, translated]
+                properties:
+                  items: { type: integer, description: Live items with a value in the field. }
+                  translated: { type: integer, description: Of those, how many are served translated. }
     SuggestResult:
       type: object
       properties:
@@ -805,12 +1212,39 @@ components:
       type: object
       properties:
         total: { type: integer }
+    VocabularyLabels:
+      type: object
+      description: >-
+        Every controlled-vocabulary value under the filter parameter that
+        takes it (`x-vocabulary-fields`), with a display label in `locale`.
+        `value` is the stable code: it is what every filter and facet matches
+        on, it is never translated, and it never changes with `locale`. A
+        value with no label in the locale falls back to its English label,
+        and `label` is never empty. Values the live catalogue holds that
+        this vocabulary does not list are not included.
+      x-vocabulary-fields: [category, region_primary, timeframe, media_type, palette, subject_type]
+      required: [locale, fields]
+      properties:
+        locale: { type: string, description: The locale the labels are in. }
+        fields:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              required: [value, label]
+              properties:
+                value: { type: string }
+                label: { type: string }
     StorylineIndexEntry:
       type: object
       description: 'One entry of `?shape=storylines`''s array response.'
       properties:
         id: { type: string }
         cover_item_id: { type: string }
+        cover_source:
+          type: string
+          description: Source of the cover item, present where its native id is shared across sources.
         title: { type: string }
     Storyline:
       type: object
@@ -819,21 +1253,33 @@ components:
         id: { type: string }
         title: { type: string }
         intro_caption: { type: string }
+        translated: { $ref: "#/components/schemas/Translated" }
         cover_item_id: { type: string }
+        cover_source:
+          type: string
+          description: Source of the cover item, present where its native id is shared across sources.
         items:
           type: array
           items:
             type: object
             properties:
               item_id: { type: string }
+              source:
+                type: string
+                description: Present where the native id is shared across sources.
               chapter_caption: { type: string, nullable: true }
+              translated: { $ref: "#/components/schemas/Translated" }
     Shelf:
       type: object
       description: 'One entry of `?shape=shelves`''s array response, in Discover display order.'
       required: [id, title, type]
       properties:
         id: { type: string }
+        slug:
+          type: string
+          description: URL form of the untranslated title, used by `/shelf/{slug}` share links.
         title: { type: string }
+        translated: { $ref: "#/components/schemas/Translated" }
         type: { type: string, enum: [hero, rule] }
         itemIds:
           type: array
@@ -874,7 +1320,7 @@ components:
         session pick to full item data via `?ids=`.
       required: [source, native_id, media_type]
       properties:
-        source: { type: string, enum: [met, smithsonian, cleveland, commons, europeana] }
+        source: { type: string, enum: [met, smithsonian, cleveland, commons, europeana, npm, wellcome, nga, tepapa, mia, aic, tainacan] }
         native_id: { type: string }
         media_type:
           type: string
@@ -894,6 +1340,7 @@ components:
         description: { type: string }
         estimatedSize: { type: string }
         newsletterOptIn: { type: boolean }
+        locale: { $ref: "#/components/schemas/RequestLocale" }
     FeedbackSubmission:
       type: object
       required: [kind, message]
@@ -903,3 +1350,27 @@ components:
         feedbackType: { type: string, enum: [Bug, "Feature idea", Content, "Something else"] }
         context: { type: string, maxLength: 300 }
         email: { type: string, format: email, maxLength: 200, description: Optional -- anonymous feedback is allowed. }
+        locale: { $ref: "#/components/schemas/RequestLocale" }
+    Translated:
+      type: object
+      description: >-
+        Present only when `locale` replaced at least one field: one entry per
+        replaced field, keyed by field name.
+      additionalProperties:
+        type: object
+        required: [origin, locale, original]
+        properties:
+          origin:
+            type: string
+            enum: [original, human]
+            description: '`original` is the source''s own text in that language; `human` is a reviewed translation.'
+          locale: { type: string, description: Locale of the text now in the field. }
+          original: { type: string, description: The source text it replaced. }
+    RequestLocale:
+      type: string
+      description: >-
+        Optional BCP-47 code of the language the form or signup was sent in
+        (e.g. "en", "pt-BR"). Only a code from the site's locale registry is
+        recorded, matched case-insensitively; anything else is ignored rather
+        than rejected. On /api/subscribe it is stored as the contact's
+        `locale` property, and a signup without one keeps the stored value.

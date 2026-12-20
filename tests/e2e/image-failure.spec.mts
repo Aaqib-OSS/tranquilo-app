@@ -1,9 +1,19 @@
 // What a visitor sees when an image does not arrive. harness.mts stubs
 // /img/** to a 1x1 PNG so every image always succeeds elsewhere; the stub
-// isn't removed here (see its own header on the Commons rate-limit hold) --
+// isn't removed here (see its own header) --
 // it gains a failure switch instead.
-import { expect, test } from "@playwright/test";
-import { failImages, gotoFeed } from "./harness.mts";
+import { expect, type Page, test } from "@playwright/test";
+import { failImages, gotoFeed, ITEMS, scrollToSlide } from "./harness.mts";
+
+// Slugs (slide data-slug, source-id) of fixture items that carry a
+// blur_placeholder. Not every item does, the "All" feed starts at a random
+// point in the shuffle, and only the slide on screen requests its image --
+// so asserting on "the first frame" failed whenever an item without a
+// placeholder happened to open the feed (roughly one run in fifteen). The
+// test scrolls to the first slide that has one instead.
+const SLUGS_WITH_PLACEHOLDER: string[] = ITEMS.filter(
+  (i: { blur_placeholder?: string }) => i.blur_placeholder,
+).map((i: { source?: string; id: string }) => `${i.source || "met"}-${i.id}`);
 
 test("a failed image degrades to the artwork, not a grey box", async ({
   page,
@@ -14,7 +24,19 @@ test("a failed image degrades to the artwork, not a grey box", async ({
   failImages(page, () => true);
   const feed = await gotoFeed(page);
 
-  const frame = feed.locator(".slide .art-frame").first();
+  const index = await page.evaluate((slugs) => {
+    const wanted = new Set(slugs);
+    return Array.from(
+      document.querySelectorAll<HTMLElement>("#feed .slide"),
+    ).findIndex((s) => wanted.has(s.dataset.slug ?? ""));
+  }, SLUGS_WITH_PLACEHOLDER);
+  expect(
+    index,
+    "no slide with a placeholder in the opening page",
+  ).toBeGreaterThan(0);
+  await scrollToSlide(page, index);
+
+  const frame = feed.locator(".slide").nth(index).locator(".art-frame");
   await expect(frame).toHaveClass(/failed/, { timeout: 15000 });
 
   const painted = await frame.evaluate((el) => {
@@ -24,7 +46,7 @@ test("a failed image degrades to the artwork, not a grey box", async ({
     const m = bg.match(/rgba?\(([^)]+)\)/);
     const alpha = m ? Number(m[1].split(",")[3] ?? 1) : 0;
     return {
-      frameHasPlaceholder: !!el.style.backgroundImage,
+      frameHasPlaceholder: !!(el as HTMLElement).style.backgroundImage,
       skeletonAlpha: alpha,
     };
   });
@@ -59,4 +81,87 @@ test("one broken image does not break the feed", async ({ page }) => {
   );
   expect(slides).toBeGreaterThan(5);
   expect(failed, "the failure leaked to other slides").toBeLessThan(slides / 2);
+});
+
+async function firstFailedFrame(page: Page) {
+  const feed = page.locator("#feed");
+  const frame = feed.locator(".slide .art-frame.failed").first();
+  await expect(frame).toBeVisible({ timeout: 15000 });
+  return frame;
+}
+
+function imageRequests(page: Page): string[] {
+  const urls: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/img/")) urls.push(r.url());
+  });
+  return urls;
+}
+
+test("tapping a failed image fetches it again and shows it", async ({
+  page,
+}) => {
+  failImages(page, () => true);
+  await gotoFeed(page);
+  const frame = await firstFailedFrame(page);
+  const slug = await frame.evaluate(
+    (el) => (el.closest(".slide") as HTMLElement).dataset.slug,
+  );
+
+  const slide = page.locator(`#feed .slide[data-slug="${slug}"]`);
+  const retryFrame = slide.locator(".art-frame");
+
+  const requests = imageRequests(page);
+  failImages(page, () => false);
+  await expect(retryFrame).toHaveClass(/failed/, { timeout: 15000 });
+  // The caption or topbar can cover the frame's center, blocking a real click.
+  await retryFrame.dispatchEvent("click");
+
+  await expect(retryFrame).not.toHaveClass(/failed/, {
+    timeout: 10000,
+  });
+  await expect(retryFrame).not.toHaveClass(/loading/);
+  expect(requests.length, "the retry made no network request").toBeGreaterThan(
+    0,
+  );
+});
+
+test("failed images recover without a tap when the connection returns", async ({
+  page,
+}) => {
+  failImages(page, () => true);
+  await gotoFeed(page);
+  await firstFailedFrame(page);
+
+  failImages(page, () => false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+
+  await expect(page.locator("#feed .slide .art-frame.failed")).toHaveCount(0, {
+    timeout: 10000,
+  });
+});
+
+test("failed images recover when the tab becomes visible again", async ({
+  page,
+}) => {
+  failImages(page, () => true);
+  await gotoFeed(page);
+  await firstFailedFrame(page);
+
+  failImages(page, () => false);
+  await page.evaluate(() => {
+    const setState = (s: string) =>
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => s,
+      });
+    setState("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    setState("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+  await expect(page.locator("#feed .slide .art-frame.failed")).toHaveCount(0, {
+    timeout: 10000,
+  });
 });

@@ -11,7 +11,7 @@ the Free Software Foundation, either version 3 of the License, or
 [![Vitest coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/tranquilo-art/tranquilo-app/main/badges/coverage.json)](https://github.com/tranquilo-art/tranquilo-app/actions/workflows/test.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
-A calm, ad-free, infinite-scroll feed of public-domain art.
+A calm, ad-free digital museum and open-source art platform.
 
 **Live:** [tranquilo.art](https://tranquilo.art)
 
@@ -60,7 +60,7 @@ Both suites run in CI on every push and pull request against `main` ([`.github/w
 ## Project layout
 
 - `index.html` — the landing page and scrolling feed.
-- `pages/` — the drill-in pages: about, submit-a-collection, Tranquilo Pro, privacy, terms, and others.
+- `pages/` — the drill-in pages: about, submit-a-collection, Tranquilo Curator (waitlist), privacy, terms, and others.
 - `src/` — browser-side TypeScript: components, page entry modules, feed logic, analytics, and shared utilities.
 - `api/` — Vercel serverless functions.
 - `lib/` — shared server-side TypeScript imported by `api/`.
@@ -81,6 +81,12 @@ Full reference: [STANDARDS.md](STANDARDS.md) (stack and tooling) and [CONVENTION
 | Smithsonian Open Access | per-image `usage.access` field (checked at the image level, not the coarser object level) |
 | Europeana | each item's own `rights` URI, checked against an open-license allowlist |
 | Wikimedia Commons | each file's own license template, checked against the same allowlist |
+| National Gallery of Art (Washington) | per-image `openaccess` flag from the NGA Open Data release (CC0) |
+| National Palace Museum (Taiwan) | each record's own license statement, which must be Taiwan's [Open Government Data License v1.0](https://data.gov.tw/license) (CC BY 4.0–compatible, attribution required) |
+| Te Papa Tongarewa | each image's own rights statement, which must be "No Known Copyright Restrictions"; culturally restricted collections are excluded regardless |
+| Wellcome Collection | each image's own license, checked against the same allowlist |
+| Art Institute of Chicago | each record's `is_public_domain` field (CC0 data); curatorial descriptions are CC BY 4.0 and credited to the museum |
+| Brazilian museums via Tainacan (Museu de Arte do Rio Grande do Sul, Museu do Ouro, Museu Regional Casa dos Ottoni) | the museum's own public-domain statement, plus an independent check that the artist is outside Brazil's life + 70 copyright term |
 
 That allowlist accepts CC0, Public Domain Mark, and CC BY of any version, and explicitly rejects CC BY-SA, CC BY-NC, and CC BY-ND — regardless of how open a source's own catalogue-level label claims to be.
 
@@ -95,6 +101,32 @@ Tranquilo is an early-stage project — there are no user accounts or cross-devi
 ## Contributing
 
 Bug fixes, accessibility improvements, and documentation updates are welcome directly via pull request. For anything larger — a new feature or a structural change — please open an issue first. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community expectations.
+
+### Contributors
+
+Thanks to everyone who has helped with code, design, documentation and ideas ([emoji key](https://allcontributors.org/docs/en/emoji-key)):
+
+<!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
+<!-- prettier-ignore-start -->
+<!-- markdownlint-disable -->
+<table>
+  <tbody>
+    <tr>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/loveycakes"><img src="https://avatars.githubusercontent.com/u/309486746?v=4?s=64" width="64px;" alt="Mel"/><br /><sub><b>Mel</b></sub></a><br /><a href="https://github.com/tranquilo-art/tranquilo-app/commits?author=loveycakes" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://boon.gl/"><img src="https://avatars.githubusercontent.com/u/80543?v=4?s=64" width="64px;" alt="Robert Fletcher"/><br /><sub><b>Robert Fletcher</b></sub></a><br /><a href="https://github.com/tranquilo-art/tranquilo-app/commits?author=mockdeep" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/elaous"><img src="https://avatars.githubusercontent.com/u/118211557?v=4?s=64" width="64px;" alt="Sam Aouar"/><br /><sub><b>Sam Aouar</b></sub></a><br /><a href="https://github.com/tranquilo-art/tranquilo-app/commits?author=elaous" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/pollychen-lab"><img src="https://avatars.githubusercontent.com/u/265131177?v=4?s=64" width="64px;" alt="Polly Labs"/><br /><sub><b>Polly Labs</b></sub></a><br /><a href="https://github.com/tranquilo-art/tranquilo-app/commits?author=pollychen-lab" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/bfs2021"><img src="https://avatars.githubusercontent.com/u/101915083?v=4?s=64" width="64px;" alt="zgy"/><br /><sub><b>zgy</b></sub></a><br /><a href="https://github.com/tranquilo-art/tranquilo-app/commits?author=bfs2021" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Vamsi-2581"><img src="https://avatars.githubusercontent.com/u/245859299?v=4?s=64" width="64px;" alt="Vamsi-2581"/><br /><sub><b>Vamsi-2581</b></sub></a><br /><a href="https://github.com/tranquilo-art/tranquilo-app/commits?author=Vamsi-2581" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/bh-official"><img src="https://avatars.githubusercontent.com/u/162908389?v=4?s=64" width="64px;" alt="bh-official"/><br /><sub><b>bh-official</b></sub></a><br /><a href="https://github.com/tranquilo-art/tranquilo-app/commits?author=bh-official" title="Code">💻</a></td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- markdownlint-restore -->
+<!-- prettier-ignore-end -->
+
+<!-- ALL-CONTRIBUTORS-LIST:END -->
 
 Found a security issue? Please see [SECURITY.md](SECURITY.md) rather than opening a public issue.
 

@@ -22,7 +22,13 @@
 //
 // Renders into light DOM: every style already lives in css/style.css.
 
+import {
+  findCuratedItem,
+  renumberResolved,
+  resolveCuratedItems,
+} from "../feed/curatedEntries";
 import { escapeHtml, SHARE_SVG } from "../feed/slideBuilder";
+import { t } from "../i18n/index";
 import type { ITranquiloStorylineModeHost } from "../types/ITranquiloStorylineModeHost";
 import type { Item } from "../types/Item";
 import type { Storyline, StorylineChapter } from "../types/Storyline";
@@ -31,16 +37,16 @@ import type { Storyline, StorylineChapter } from "../types/Storyline";
 // pointing device -- the track is overflow-x:auto with its scrollbar
 // hidden, so a mouse has no scrollbar or gesture. Hidden under
 // (pointer: coarse) in CSS, where the swipe is the affordance instead.
-const STORYLINE_MARKUP = `
+const storylineMarkup = () => `
 <div class="storyline-header">
   <div class="storyline-header-title" id="storylineHeaderTitle"></div>
-  <button class="storyline-close" id="storylineClose" type="button" aria-label="Close storyline">&times;</button>
+  <button class="storyline-close" id="storylineClose" type="button" aria-label="${escapeHtml(t("storyline.close"))}">&times;</button>
 </div>
 <div class="storyline-track" id="storylineTrack"></div>
 <button class="storyline-nav storyline-nav-prev" type="button"
-        data-storyline-nav="prev" aria-label="Previous page" disabled>&#8249;</button>
+        data-storyline-nav="prev" aria-label="${escapeHtml(t("storyline.prev"))}" disabled>&#8249;</button>
 <button class="storyline-nav storyline-nav-next" type="button"
-        data-storyline-nav="next" aria-label="Next page">&#8250;</button>
+        data-storyline-nav="next" aria-label="${escapeHtml(t("storyline.next"))}">&#8250;</button>
 <div class="storyline-timeline" id="storylineTimeline"></div>
 `;
 
@@ -95,7 +101,7 @@ export class TranquiloStorylineMode extends HTMLElement {
   // is one, clearing it once the track arrives.
   private navTarget: number | null = null;
 
-  // Throws a clear error instead of a silent null if STORYLINE_MARKUP and
+  // Throws a clear error instead of a silent null if storylineMarkup() and
   // a selector below ever drift apart.
   private requireEl<T extends Element>(selector: string): T {
     const el = this.querySelector<T>(selector);
@@ -118,7 +124,7 @@ export class TranquiloStorylineMode extends HTMLElement {
     if (this.getAttribute("data-storyline-mode-mounted") === "1") return;
     this.setAttribute("data-storyline-mode-mounted", "1");
 
-    this.innerHTML = STORYLINE_MARKUP;
+    this.innerHTML = storylineMarkup();
     this.headerTitleEl = this.requireEl("#storylineHeaderTitle");
     this.closeBtn = this.requireEl<HTMLButtonElement>("#storylineClose");
     this.trackEl = this.requireEl("#storylineTrack");
@@ -186,15 +192,18 @@ export class TranquiloStorylineMode extends HTMLElement {
     // contributes to textContent and would leave the wrong instruction
     // readable to assistive tech.
     return this.hasFinePointer()
-      ? "Use the arrows to begin →"
-      : "Swipe to begin →";
+      ? t("storyline.hint.arrows")
+      : t("storyline.hint.swipe");
   }
 
   private buildIntroPage(storyline: Storyline): HTMLElement {
     const host = this.requireApp();
     const page = document.createElement("div");
     page.className = "storyline-page storyline-intro-page";
-    const coverItem = host.getItem(String(storyline.cover_item_id));
+    const coverItem = findCuratedItem(host, {
+      id: storyline.cover_item_id,
+      source: storyline.cover_source,
+    });
     const stackDepth = Math.min(2, storyline.items.length - 1);
     let ghosts = "";
     for (let i = 1; i <= stackDepth; i++) {
@@ -214,9 +223,9 @@ export class TranquiloStorylineMode extends HTMLElement {
       // whole, and repeating it per chapter would be ambiguous between
       // the story and the artwork on screen.
       `<div class="caption-actions storyline-intro-actions">` +
-      `<button class="btn-share" type="button" aria-label="Copy link to this storyline">${SHARE_SVG}</button>` +
+      `<button class="btn-share" type="button" aria-label="${escapeHtml(t("storyline.share"))}">${SHARE_SVG}</button>` +
       `</div>` +
-      `<div class="storyline-intro-hint">${this.beginHintText()}</div>`;
+      `<div class="storyline-intro-hint">${escapeHtml(this.beginHintText())}</div>`;
     const introStack = page.querySelector<HTMLElement>(
       ".storyline-intro-stack",
     );
@@ -234,7 +243,7 @@ export class TranquiloStorylineMode extends HTMLElement {
     storyItem: StorylineChapter,
   ): HTMLElement {
     const host = this.requireApp();
-    const item = host.getItem(String(storyItem.id));
+    const item = findCuratedItem(host, storyItem);
     const page = document.createElement("div");
     page.className = "storyline-page storyline-chapter-page";
     page.dataset.storylinePosition = String(storyItem.position);
@@ -242,9 +251,9 @@ export class TranquiloStorylineMode extends HTMLElement {
     // Both the title and the artwork are routes out to more about it,
     // without losing the story.
     page.innerHTML =
-      `<div class="storyline-chapter-frame"><img src="${item.img}" alt="${escapeHtml(item.title || "Untitled")}"></div>` +
-      `<div class="storyline-chapter-meta">Chapter ${storyItem.position} of ${storyline.items.length} &middot; ` +
-      `<button type="button" class="storyline-chapter-title">${escapeHtml(item.title || "Untitled")}</button></div>` +
+      `<div class="storyline-chapter-frame"><img src="${item.img}" alt="${escapeHtml(item.title || t("common.untitled"))}"></div>` +
+      `<div class="storyline-chapter-meta">${escapeHtml(t("storyline.chapterOf", { index: storyItem.position, total: storyline.items.length }))} &middot; ` +
+      `<button type="button" class="storyline-chapter-title">${escapeHtml(item.title || t("common.untitled"))}</button></div>` +
       `<p class="storyline-chapter-caption">${escapeHtml(storyItem.chapter_caption)}</p>`;
     // Always rendered together by the template above, so guaranteed present.
     const frame = page.querySelector(".storyline-chapter-frame") as HTMLElement;
@@ -267,7 +276,7 @@ export class TranquiloStorylineMode extends HTMLElement {
     const frameImg = frame.querySelector("img") as HTMLImageElement;
     frameImg.addEventListener("click", () => {
       if (frame.classList.contains("nudity-gated")) return;
-      host.openLightbox(item.img, item.title || "Untitled", item);
+      host.openLightbox(item.img, item.title || t("common.untitled"), item);
     });
     return page;
   }
@@ -289,7 +298,7 @@ export class TranquiloStorylineMode extends HTMLElement {
     storylineId: string,
     position: number,
   ): void {
-    this.close();
+    this.hide();
     this.dispatchEvent(
       new CustomEvent<OpenDetailEventDetail>("open-detail", {
         detail: { item, storylineId, position },
@@ -305,7 +314,10 @@ export class TranquiloStorylineMode extends HTMLElement {
       dot.type = "button";
       dot.className = "storyline-dot";
       dot.dataset.position = String(storyItem.position);
-      dot.setAttribute("aria-label", `Go to chapter ${storyItem.position}`);
+      dot.setAttribute(
+        "aria-label",
+        t("storyline.goToChapter", { index: storyItem.position }),
+      );
       dot.addEventListener("click", () => {
         const target = this.trackEl.querySelector<HTMLElement>(
           `.storyline-chapter-page[data-storyline-position="${storyItem.position}"]`,
@@ -420,16 +432,16 @@ export class TranquiloStorylineMode extends HTMLElement {
 
   // `atPosition` opens straight to a chapter, used when returning from an
   // artwork's detail panel. Undefined everywhere else.
-  open(storylineId: string, atPosition?: number): void {
+  open(storylineId: string, atPosition?: number, resolved = false): void {
     const host = this.requireApp();
-    const storyline = host.getStorylineDetail(storylineId);
+    const detail = host.getStorylineDetail(storylineId);
 
     // Full storyline content is fetched lazily, one at a time, unlike the
     // lightweight index the feed chip already has. Not cached means not
     // fetched, so kick that off and show a loading skeleton meanwhile;
     // re-invoking open() once it resolves is the same self-recursion the
     // chapter-item resolution below uses.
-    if (!storyline) {
+    if (!detail) {
       this.pendingStorylineId = storylineId;
       this.currentStorylineId = storylineId;
       this.showLoadingSkeleton();
@@ -452,24 +464,36 @@ export class TranquiloStorylineMode extends HTMLElement {
       return;
     }
     this.pendingStorylineId = null;
+    let storyline = detail;
 
     // A storyline is a handful of items the feed's recycling window has
     // no reason to have hydrated -- fetch them first or every chapter
     // renders a blank frame. Deliberately silent, unlike the
     // storyline-detail fetch above.
-    const chapterIds = storyline.items.map((si) => String(si.id));
-    const chapterItems = chapterIds
-      .map((id) => host.getItem(id))
+    const chapterItems = storyline.items
+      .map((si) => findCuratedItem(host, si))
       .filter((i): i is Item => !!i);
     // "Do we have it" and "is it hydrated" are different questions;
-    // resolving by id covers both.
+    // resolving by id covers both. One pass only: a chapter the catalogue
+    // no longer serves would otherwise re-trigger this forever.
     if (
-      chapterItems.length !== chapterIds.length ||
-      chapterItems.some((i) => !i._full)
+      !resolved &&
+      (chapterItems.length !== storyline.items.length ||
+        chapterItems.some((i) => !i._full))
     ) {
-      host.resolveItemsByIds(chapterIds).then(() => {
-        this.open(storylineId, atPosition);
+      resolveCuratedItems(host, storyline.items).then(() => {
+        this.open(storylineId, atPosition, true);
       });
+      return;
+    }
+    if (resolved) {
+      storyline = {
+        ...detail,
+        items: renumberResolved(host, detail.items),
+      };
+    }
+    if (!storyline.items.length) {
+      this.close();
       return;
     }
     host.trackEvent("storyline_open", { storyline_id: storylineId });
@@ -503,13 +527,19 @@ export class TranquiloStorylineMode extends HTMLElement {
     if (atPosition) this.updateTimeline(atPosition);
   }
 
-  close(): void {
+  private hide(): boolean {
+    const wasOpen = this.classList.contains("open");
     this.classList.remove("open");
     this.setAttribute("aria-hidden", "true");
     this.observer?.disconnect();
     this.observer = null;
     // Invalidates any in-flight resolveStorylineDetail() via open()'s guard.
     this.pendingStorylineId = null;
+    return wasOpen;
+  }
+
+  close(): void {
+    if (this.hide()) this.requireApp().storylineClosed();
   }
 }
 

@@ -12,8 +12,9 @@
 // imports this module's default export and calls .capture() alongside its
 // own /api/track send) -- originally additive alongside Cloudflare Web
 // Analytics and trackEvent()'s /api/track pipeline for general
-// click/pageview/navigation-timing signals neither captured, now also the
-// mirror target for the events analytics-report.ts used to summarize.
+// click/pageview/navigation-timing signals neither captured, now also where the
+// named product events are summarized (a server-side monthly report used
+// to do that and has since been retired).
 //
 // Configured for the strictest anonymous mode posthog-js supports: no
 // person profiles ever created, autocapture scoped to clicks only (no form
@@ -22,10 +23,13 @@
 // localStorage -- posthog-js's default ("localStorage+cookie") would
 // otherwise persist an anonymous id across visits, which is exactly the
 // cross-visit tracking pages/privacy.html promises this site doesn't do.
+//
+// Web Vitals (LCP/INP/CLS/FCP) are on: anonymous page-speed timings, so
+// slow pages show up per path. network_timing stays off -- it would log
+// every URL the browser fetched, which nothing here needs.
 // Same real-site/not-opted-out gate as the Cloudflare beacon; calls
 // syncInternalTrafficFlag() itself so it's correct regardless of script order.
 
-import posthog from "posthog-js";
 import { isRealExternalTraffic, syncInternalTrafficFlag } from "./trafficGate";
 
 declare global {
@@ -38,30 +42,70 @@ declare global {
 
 syncInternalTrafficFlag();
 
+export interface PosthogHandle {
+  capture(name: string, props?: Record<string, unknown>): void;
+  ready: Promise<void>;
+}
+
+function whenIdle(run: () => void): void {
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(run, { timeout: 2000 });
+  } else {
+    setTimeout(run, 0);
+  }
+}
+
 // Returns null rather than throwing when disabled (no token, internal
 // traffic, or a non-production host): every dev/preview/test/CI load hits
 // this path, and a thrown Error here would abort app.ts's entire module
 // graph, since this is a bare side-effect import with nothing to catch it.
-export function initPosthog() {
+// posthog-js loads in its own chunk once the browser is idle; events
+// captured before then are queued and replayed in order.
+export function initPosthog(): PosthogHandle | null {
   const POSTHOG_TOKEN = import.meta.env.VITE_POSTHOG_TOKEN;
 
-  if (isRealExternalTraffic() && POSTHOG_TOKEN) {
-    posthog.init(POSTHOG_TOKEN, {
-      api_host: "https://us.i.posthog.com",
-      person_profiles: "never",
-      autocapture: { dom_event_allowlist: ["click"] },
-      capture_pageview: true,
-      capture_pageleave: true,
-      persistence: "memory",
-      disable_session_recording: true,
-      capture_heatmaps: false,
-      disable_surveys: true,
-      disable_web_experiments: true,
-    });
-    return posthog;
-  }
+  if (!(isRealExternalTraffic() && POSTHOG_TOKEN)) return null;
 
-  return null;
+  type Client = {
+    capture(name: string, props?: Record<string, unknown>): void;
+  };
+  const queued: Array<[string, Record<string, unknown> | undefined]> = [];
+  let client: Client | null = null;
+
+  const ready = new Promise<void>((resolve) => {
+    whenIdle(() => {
+      import("posthog-js")
+        .then(({ default: posthog }) => {
+          posthog.init(POSTHOG_TOKEN, {
+            api_host: "https://us.i.posthog.com",
+            person_profiles: "never",
+            autocapture: { dom_event_allowlist: ["click"] },
+            capture_pageview: true,
+            capture_pageleave: true,
+            persistence: "memory",
+            disable_session_recording: true,
+            capture_heatmaps: false,
+            disable_surveys: true,
+            disable_web_experiments: true,
+            capture_performance: { web_vitals: true, network_timing: false },
+          });
+          client = posthog;
+          for (const [name, props] of queued.splice(0)) {
+            posthog.capture(name, props);
+          }
+        })
+        .catch(() => {})
+        .finally(resolve);
+    });
+  });
+
+  return {
+    capture(name, props) {
+      if (client) client.capture(name, props);
+      else queued.push([name, props]);
+    },
+    ready,
+  };
 }
 
 const posthogInstance = initPosthog();

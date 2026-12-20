@@ -3,11 +3,22 @@
 // this suite, so fetch is stubbed directly.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ItemsApiClient } from "../src/app/ItemsApiClient";
+import { RateLimitedError } from "../src/app/RateLimitedError";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
-function jsonResponse(body: unknown, ok = true, status = 200) {
-  return { ok, status, json: () => Promise.resolve(body) };
+function jsonResponse(
+  body: unknown,
+  ok = true,
+  status = 200,
+  headers: Record<string, string> = {},
+) {
+  return {
+    ok,
+    status,
+    headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
+    json: () => Promise.resolve(body),
+  };
 }
 
 beforeEach(() => {
@@ -33,6 +44,24 @@ describe("apiUrl", () => {
   it("encodes both keys and values", () => {
     const client = new ItemsApiClient(1, 40);
     expect(client.apiUrl({ q: "a b&c" })).toBe("/api/items?q=a%20b%26c&v=1");
+  });
+
+  it("asks for content in the page's language, so the cache keys on it", () => {
+    const client = new ItemsApiClient(7, 40, "pt-BR");
+    expect(client.apiUrl({ shape: "shelves" })).toBe(
+      "/api/items?shape=shelves&locale=pt-BR&v=7",
+    );
+  });
+});
+
+describe("fetchItemsByIds", () => {
+  it("asks for content in the page's language", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ items: [], missing: [] }));
+    const client = new ItemsApiClient(7, 40, "pt-BR");
+    await client.fetchItemsByIds(["a", "b,c"]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/items?ids=a&ids=b%2Cc&locale=pt-BR&v=7",
+    );
   });
 });
 
@@ -141,5 +170,111 @@ describe("fetchItemsByIds", () => {
     await expect(client.fetchItemsByIds(["1"])).rejects.toThrow(
       "api/items lookup responded with 404",
     );
+  });
+  it("splits a long list into lookups of at most 100 ids and merges them", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      const ids = new URL(url, "https://x.test").searchParams.getAll("ids");
+      return Promise.resolve(
+        jsonResponse({
+          items: ids.filter((id) => id !== "n7").map((id) => ({ id })),
+          missing: ids.filter((id) => id === "n7"),
+        }),
+      );
+    });
+    const client = new ItemsApiClient(1, 40);
+    const ids = Array.from({ length: 250 }, (_, i) => `n${i}`);
+
+    const body = await client.fetchItemsByIds(ids);
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    for (const [url] of fetchMock.mock.calls) {
+      const sent = new URL(url, "https://x.test").searchParams.getAll("ids");
+      expect(sent.length).toBeLessThanOrEqual(100);
+    }
+    expect(body.items).toHaveLength(249);
+    expect(body.missing).toEqual(["n7"]);
+  });
+});
+
+describe("fetchItemsByKeys", () => {
+  it("sends one keys= parameter per source:native_id", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ items: [], missing: [] }));
+    const client = new ItemsApiClient(3, 40);
+    await client.fetchItemsByKeys(["met:107208", "npm:U:15646"]);
+    const [url] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/items?keys=met%3A107208&keys=npm%3AU%3A15646&v=3");
+  });
+
+  it("splits more than one request's worth into parallel lookups", async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(jsonResponse({ items: [{ id: "x" }], missing: ["m"] })),
+    );
+    const client = new ItemsApiClient(1, 40);
+    const keys = Array.from({ length: 150 }, (_, i) => `met:${i}`);
+    const body = await client.fetchItemsByKeys(keys);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(body.items).toHaveLength(2);
+    expect(body.missing).toEqual(["m", "m"]);
+  });
+});
+
+describe("fetchItemDetail", () => {
+  it("asks for one item's curated text, in the page's language", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ item: { caption_tea: "A caption" } }),
+    );
+    const client = new ItemsApiClient(7, 40, "pt-BR");
+    const detail = await client.fetchItemDetail("met:1");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/items?shape=detail&key=met%3A1&locale=pt-BR&v=7",
+    );
+    expect(detail).toEqual({ caption_tea: "A caption" });
+  });
+
+  it("rejects when the server has no such item", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 404));
+    const client = new ItemsApiClient(7, 40);
+    await expect(client.fetchItemDetail("met:404")).rejects.toThrow(/404/);
+  });
+});
+
+describe("rate limiting", () => {
+  it("rejects a 429 with RateLimitedError carrying Retry-After", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({}, false, 429, { "retry-after": "12" }),
+    );
+    const client = new ItemsApiClient(1, 40);
+    const err = (await client
+      .fetchJson("/api/items?x=1", "feed page")
+      .catch((e: unknown) => e)) as RateLimitedError;
+    expect(err).toBeInstanceOf(RateLimitedError);
+    expect(err.retryAfterSeconds).toBe(12);
+  });
+
+  it("tolerates a 429 without a usable Retry-After", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 429));
+    const client = new ItemsApiClient(1, 40);
+    const err = (await client
+      .fetchJson("/api/items?x=1", "feed page")
+      .catch((e: unknown) => e)) as RateLimitedError;
+    expect(err).toBeInstanceOf(RateLimitedError);
+    expect(err.retryAfterSeconds).toBeNull();
+  });
+
+  it("rejects a 429 on an ids lookup the same way", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 429));
+    const client = new ItemsApiClient(1, 40);
+    await expect(client.fetchItemsByIds(["1"])).rejects.toBeInstanceOf(
+      RateLimitedError,
+    );
+  });
+
+  it("keeps other failures as plain labeled errors", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({}, false, 500));
+    const client = new ItemsApiClient(1, 40);
+    const err = await client
+      .fetchJson("/api/items?x=1", "feed page")
+      .catch((e) => e);
+    expect(err).not.toBeInstanceOf(RateLimitedError);
   });
 });

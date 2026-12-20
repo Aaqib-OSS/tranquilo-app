@@ -1,4 +1,4 @@
-// The deep-link share banner (TRANQ-49 pre-work): shown once per session
+// The deep-link share banner: shown once per session
 // when a visitor lands via /v/{slug} or /s/{id}, since that path skips the
 // intro slide (and its Mission/Connect/Support cards) entirely.
 //
@@ -72,8 +72,10 @@ describe("share banner CTAs", () => {
   });
 
   it("the get-involved link points at the existing page", () => {
+    // Via pagePath(), so a visitor in a translated locale lands on that
+    // translation of the page (and on the English page otherwise).
     expect(topbarSource).toMatch(
-      /id="shareBannerInvolved"[^>]*href="\/pages\/get-involved\.html"/,
+      /id="shareBannerInvolved"[^>]*href="\$\{pagePath\("get-involved\.html"\)\}"/,
     );
   });
 });

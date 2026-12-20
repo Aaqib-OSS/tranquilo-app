@@ -16,15 +16,17 @@
 //
 // Renders into light DOM: every style already lives in css/.
 
+import { findCuratedItem, resolveCuratedItems } from "../feed/curatedEntries";
 import { escapeHtml } from "../feed/slideBuilder";
+import { t } from "../i18n/index";
 import type { ITranquiloSetOfWorksModeHost } from "../types/ITranquiloSetOfWorksModeHost";
 import type { Item } from "../types/Item";
 import type { SetOfWorkMember } from "../types/SetOfWork";
 
-const SET_OF_WORKS_MARKUP = `
+const setOfWorksMarkup = () => `
 <div class="set-of-works-header">
   <div class="set-of-works-header-title" id="setOfWorksHeaderTitle"></div>
-  <button class="set-of-works-close" id="setOfWorksClose" type="button" aria-label="Close">&times;</button>
+  <button class="set-of-works-close" id="setOfWorksClose" type="button" aria-label="${escapeHtml(t("detail.close"))}">&times;</button>
 </div>
 <div class="set-of-works-panels" id="setOfWorksPanels"></div>
 `;
@@ -65,7 +67,7 @@ export class TranquiloSetOfWorksMode extends HTMLElement {
     if (this.getAttribute("data-set-of-works-mode-mounted") === "1") return;
     this.setAttribute("data-set-of-works-mode-mounted", "1");
 
-    this.innerHTML = SET_OF_WORKS_MARKUP;
+    this.innerHTML = setOfWorksMarkup();
     this.headerTitleEl = this.requireEl("#setOfWorksHeaderTitle");
     this.closeBtn = this.requireEl<HTMLButtonElement>("#setOfWorksClose");
     this.panelsEl = this.requireEl("#setOfWorksPanels");
@@ -92,17 +94,17 @@ export class TranquiloSetOfWorksMode extends HTMLElement {
       ? `<span class="sep">&middot;</span>${escapeHtml(item.date)}`
       : "";
     panel.innerHTML =
-      `<div class="set-of-works-frame"><img src="${item.img}" alt="${escapeHtml(item.title || "Untitled")}"></div>` +
-      `<h3 class="set-of-works-title">${escapeHtml(item.title || "Untitled")}</h3>` +
+      `<div class="set-of-works-frame"><img src="${item.img}" alt="${escapeHtml(item.title || t("common.untitled"))}"></div>` +
+      `<h3 class="set-of-works-title">${escapeHtml(item.title || t("common.untitled"))}</h3>` +
       `<p class="set-of-works-meta">${artistLine}${dateLine}</p>` +
       `<p class="set-of-works-trait">${escapeHtml(member.distinguishing_trait)}</p>` +
-      `<button type="button" class="set-of-works-details-btn">View details &rarr;</button>`;
+      `<button type="button" class="set-of-works-details-btn">${escapeHtml(t("setOfWorks.details"))} &rarr;</button>`;
     const frame = panel.querySelector(".set-of-works-frame") as HTMLElement;
     host.applyNudityGate(frame, item, true);
     const frameImg = frame.querySelector("img") as HTMLImageElement;
     frameImg.addEventListener("click", () => {
       if (frame.classList.contains("nudity-gated")) return;
-      host.openLightbox(item.img, item.title || "Untitled", item);
+      host.openLightbox(item.img, item.title || t("common.untitled"), item);
     });
     const detailsBtn = panel.querySelector(
       ".set-of-works-details-btn",
@@ -116,7 +118,7 @@ export class TranquiloSetOfWorksMode extends HTMLElement {
     return panel;
   }
 
-  open(setOfWorkId: string): void {
+  open(setOfWorkId: string, resolved = false): void {
     const host = this.requireApp();
     const setOfWork = host.getSetOfWorkDetail(setOfWorkId);
 
@@ -151,16 +153,18 @@ export class TranquiloSetOfWorksMode extends HTMLElement {
     // A set's members are items the feed's recycling window has no
     // reason to have hydrated -- fetch them first or a panel renders a
     // blank frame.
-    const memberIds = setOfWork.items.map((m) => m.id);
-    const memberItems = memberIds
-      .map((id) => host.getItem(id))
+    const memberItems = setOfWork.items
+      .map((m) => findCuratedItem(host, m))
       .filter((i): i is Item => !!i);
+    // One pass only: a member the catalogue no longer serves would
+    // otherwise re-trigger this forever; render skips it below.
     if (
-      memberItems.length !== memberIds.length ||
-      memberItems.some((i) => !i._full)
+      !resolved &&
+      (memberItems.length !== setOfWork.items.length ||
+        memberItems.some((i) => !i._full))
     ) {
-      host.resolveItemsByIds(memberIds).then(() => {
-        this.open(setOfWorkId);
+      resolveCuratedItems(host, setOfWork.items).then(() => {
+        this.open(setOfWorkId, true);
       });
       return;
     }
@@ -169,7 +173,7 @@ export class TranquiloSetOfWorksMode extends HTMLElement {
     this.headerTitleEl.textContent = setOfWork.title;
     this.panelsEl.innerHTML = "";
     setOfWork.items.forEach((member) => {
-      const item = host.getItem(member.id);
+      const item = findCuratedItem(host, member);
       if (!item) return;
       this.panelsEl.appendChild(this.buildMemberPanel(item, member));
     });

@@ -11,9 +11,12 @@ import { describe, expect, it } from "vitest";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // The jobs live in lib/cron/, dispatched by one Vercel function
-// (api/cron/index.ts, on ?job=) to stay under Hobby's 12-function cap.
+// (api/cron/index.ts, on ?job=).
 const CRON = path.join(__dirname, "../lib/cron");
 const crons = readdirSync(CRON).filter((f) => f.endsWith(".ts"));
+// Sentry cron monitors are a billed quota; these jobs deliberately have none.
+const UNMONITORED = ["restore-drill-reminder.ts", "warm-image-cache.ts"];
+const monitored = crons.filter((f) => !UNMONITORED.includes(f));
 
 describe("cron check-ins actually reach Sentry", () => {
   for (const f of crons) {
@@ -46,7 +49,7 @@ describe("cron check-ins actually reach Sentry", () => {
   // Every scheduled job must check in, not just flush if it happens to --
   // matters most for health-check.js, which IS the monitoring: if it
   // silently stops firing, nothing else would notice.
-  for (const f of crons) {
+  for (const f of monitored) {
     it(`${f} registers a Sentry cron monitor`, () => {
       const src = readFileSync(path.join(CRON, f), "utf8");
       expect(
@@ -98,6 +101,13 @@ describe("cron check-ins actually reach Sentry", () => {
     });
   }
 
+  for (const f of UNMONITORED) {
+    it(`${f} stays unmonitored`, () => {
+      const src = readFileSync(path.join(CRON, f), "utf8");
+      expect(src).not.toMatch(/captureCheckIn/);
+    });
+  }
+
   it("db-backup only messages Sentry when the run was SLOW", () => {
     // It used to captureMessage on every success -- would become a daily
     // issue people scroll past once the flush actually lands.
@@ -106,29 +116,5 @@ describe("cron check-ins actually reach Sentry", () => {
     expect(msg, "no captureMessage found").toBeTruthy();
     expect(msg?.[0]).not.toMatch(/level:\s*elapsed/);
     expect(src).toMatch(/if \(elapsed > [^)]*\) \{\s*Sentry\.captureMessage/);
-  });
-});
-
-describe("the quarterly restore drill has a reminder attached", () => {
-  // The runbook commits to a quarterly drill; rides the analytics report
-  // rather than a new cron since api/ is at Vercel Hobby's 12-function cap.
-  const src = readFileSync(path.join(CRON, "analytics-report.ts"), "utf8");
-
-  it("appears on the Quarterly run", () => {
-    expect(src).toMatch(/label === "Quarterly"/);
-    expect(src).toMatch(/restore drill/i);
-  });
-
-  it("does NOT appear on the Monthly run, which would make it wallpaper", () => {
-    const block = src.match(/if \(label === "Quarterly"\) \{[\s\S]*?\n {2}\}/);
-    expect(
-      block,
-      "the drill block should be conditional, not unconditional",
-    ).toBeTruthy();
-  });
-
-  it("tells the reader what to actually do, not just that it is due", () => {
-    expect(src).toMatch(/restore_from_backup\.py/);
-    expect(src).toMatch(/Neon branch/);
   });
 });

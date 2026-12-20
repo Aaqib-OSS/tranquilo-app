@@ -4,9 +4,18 @@
 // Different integration shape from TranquiloTopbar/TranquiloMusicToggle,
 // deliberately: those hand app.js decisions through a host-object
 // property. This element instead dispatches CustomEvents (search-submit,
-// search-close-request) so any component could listen without this
-// element changing. State flows the other way as plain method calls
-// (open(), close(), setResultsLine()).
+// search-close-request, storyline-filter-toggle) so any component could
+// listen without this element changing. State flows the other way as
+// plain method calls (open(), close(), setResultsLine()).
+//
+// The "Has storyline" toggle moved here from a topbar chip
+// (still called `.storyline-filter-toggle` in CSS/markup for the shorter
+// name) because the chips row and the filter banner are alternatives,
+// never both visible at once -- the chip disappeared, with no way to
+// toggle it, the moment any search or concept was active, which is
+// exactly the combination ("storyline items matching X") it exists for.
+// Living in the panel instead means it's reachable regardless of what
+// else is active.
 //
 // app.js still decides what a submitted/cleared query means for the feed
 // and still owns the overlay-stack/feed-scroll-compensation machinery
@@ -20,13 +29,22 @@
 // plain getElementById, including the #didYouMeanBtn app.js's runSearch()
 // creates inside the results line and wires up itself.
 
+import { type FacetField, facetLabel, t } from "../i18n/index";
+import type { InstitutionOption } from "../logic/institutions";
 import {
   findDidYouMean,
-  isRealArtist,
+  isNamedMaker,
   normalizeForSearch,
   shuffled,
 } from "../logic/logic";
 import { on } from "../utils/on";
+
+// A "Browse by" suggestion: the stored value is what gets searched; field
+// (null for artists, which have no label) is how its label is looked up.
+interface BrowseHint {
+  value: string;
+  field: FacetField | null;
+}
 
 interface FacetEntry {
   value: string;
@@ -43,6 +61,7 @@ export interface SearchFacets {
   era?: FacetEntry[];
   type?: FacetEntry[];
   color?: FacetEntry[];
+  palette_bucket?: FacetEntry[];
 }
 
 interface SearchSuggestion {
@@ -56,13 +75,22 @@ const SEARCH_HISTORY_MAX = 8;
 const CLOCK_SVG =
   '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>';
 
-const SEARCH_BAR_MARKUP = `
+const searchBarMarkup = () => `
 <div class="search-input-row">
-  <input type="search" id="searchInput" placeholder="Search artist, title, category, era…" autocomplete="off" enterkeyhint="search">
-  <button id="searchSubmit" type="button" aria-label="Run search">
+  <input type="search" id="searchInput" placeholder="${escapeHtml(t("search.placeholder"))}" autocomplete="off" enterkeyhint="search">
+  <button id="searchSubmit" type="button" aria-label="${escapeHtml(t("search.submit"))}">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
   </button>
-  <button id="searchClose" type="button" aria-label="Close search">&times;</button>
+  <button id="searchClose" type="button" aria-label="${escapeHtml(t("search.close"))}">&times;</button>
+</div>
+<div class="search-filter-row">
+  <select id="searchSourceSelect" class="search-source-select" aria-label="${escapeHtml(t("search.sourceLabel"))}" hidden>
+    <option value="">${escapeHtml(t("search.allSources"))}</option>
+  </select>
+  <label class="storyline-filter-toggle" id="storylineFilterToggle">
+    <input type="checkbox" id="storylineFilterCheckbox">
+    <span>Has storyline</span>
+  </label>
 </div>
 <div class="search-results-line" id="searchResultsLine" aria-live="polite"></div>
 <div class="search-suggestions" id="searchSuggestions"></div>
@@ -105,6 +133,9 @@ export class TranquiloSearchBar extends HTMLElement {
   private inputEl!: HTMLInputElement;
   private resultsLineEl!: HTMLElement;
   private suggestionsEl!: HTMLElement;
+  private submitBtnEl!: HTMLButtonElement;
+  private storylineCheckboxEl!: HTMLInputElement;
+  private sourceSelectEl!: HTMLSelectElement;
 
   private history: string[] = [];
   private highlightIndex = -1;
@@ -127,12 +158,38 @@ export class TranquiloSearchBar extends HTMLElement {
     this.setAttribute("data-search-bar-mounted", "1");
 
     this.style.display = "none";
-    this.innerHTML = SEARCH_BAR_MARKUP;
+    this.innerHTML = searchBarMarkup();
     this.inputEl = this.requireEl<HTMLInputElement>("#searchInput");
     this.resultsLineEl = this.requireEl<HTMLElement>("#searchResultsLine");
     this.suggestionsEl = this.requireEl<HTMLElement>("#searchSuggestions");
     const submitBtn = this.requireEl<HTMLButtonElement>("#searchSubmit");
+    this.submitBtnEl = submitBtn;
     const closeBtn = this.requireEl<HTMLButtonElement>("#searchClose");
+    this.storylineCheckboxEl = this.requireEl<HTMLInputElement>(
+      "#storylineFilterCheckbox",
+    );
+    this.sourceSelectEl = this.requireEl<HTMLSelectElement>(
+      "#searchSourceSelect",
+    );
+    on(this.sourceSelectEl, "change", () => {
+      this.dispatchEvent(
+        new CustomEvent("source-change", {
+          detail: {
+            source: this.sourceSelectEl.value || null,
+            query: this.inputEl.value,
+          },
+          bubbles: true,
+        }),
+      );
+    });
+    on(this.storylineCheckboxEl, "change", () => {
+      this.dispatchEvent(
+        new CustomEvent("storyline-filter-toggle", {
+          detail: { on: this.storylineCheckboxEl.checked },
+          bubbles: true,
+        }),
+      );
+    });
 
     this.history = this.loadHistory();
 
@@ -199,6 +256,47 @@ export class TranquiloSearchBar extends HTMLElement {
 
   setResultsLine(html: string): void {
     this.resultsLineEl.innerHTML = html;
+  }
+
+  // Real "processing" feedback for the round trip run() makes (count,
+  // then possibly a spelling-correction or concept-probe lookup) --
+  // without this the submit button just sat there through the whole gap,
+  // reading as a hang rather than work in progress. Disabling too, so a
+  // second Enter/click mid-flight can't fire a second overlapping run().
+  setLoading(loading: boolean): void {
+    this.submitBtnEl.classList.toggle("loading", loading);
+    this.submitBtnEl.disabled = loading;
+  }
+
+  // Kept in sync by app.js's renderChips() on every filter change, not
+  // just on open() -- the checkbox has to reflect reality even when
+  // something else (clearing the whole filter banner, say) turned the
+  // storyline filter off while the panel was closed.
+  setStorylineActive(active: boolean): void {
+    this.storylineCheckboxEl.checked = active;
+  }
+
+  // Called once by app.js after its startup facets fetch. With no
+  // institutions to offer, the dropdown stays hidden.
+  setSourceOptions(options: readonly InstitutionOption[]): void {
+    this.sourceSelectEl
+      .querySelectorAll("option:not([value=''])")
+      .forEach((el) => {
+        el.remove();
+      });
+    options.forEach(({ value, label }) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      this.sourceSelectEl.appendChild(option);
+    });
+    this.sourceSelectEl.hidden = options.length === 0;
+  }
+
+  // Kept in sync by app.js's renderChips(), like setStorylineActive().
+  setSourceActive(source: string | null): void {
+    this.sourceSelectEl.value = source ?? "";
+    this.sourceSelectEl.classList.toggle("active", source !== null);
   }
 
   // Called by app.js's runSearch() at the top of every submit, before it
@@ -295,19 +393,23 @@ export class TranquiloSearchBar extends HTMLElement {
   // Six pool categories, two picks each, for the "Browse by" chips shown
   // alongside recent-search history on a fresh (empty) open. Reads
   // `facets`, handed over once at startup.
-  private buildBrowseHint(): string[] {
-    const artistPool = (this.facets.artist || [])
-      .filter((e) => isRealArtist(e.value))
-      .map((e) => e.value);
-    const categoryPool = (this.facets.categories || []).map((e) => e.value);
-    const facetPool = ([] as FacetEntry[])
-      .concat(
-        this.facets.region || [],
-        this.facets.era || [],
-        this.facets.type || [],
-        this.facets.color || [],
-      )
-      .map((e) => e.value);
+  private buildBrowseHint(): BrowseHint[] {
+    const hints = (
+      entries: FacetEntry[] | undefined,
+      field: FacetField | null,
+    ) => (entries || []).map((e) => ({ value: e.value, field }));
+    const artistPool = hints(this.facets.artist, null).filter((h) =>
+      isNamedMaker(h.value),
+    );
+    const categoryPool = hints(this.facets.categories, "category");
+    // Facet groups as /api/items?shape=facets names them: era is the
+    // timeframe column, type is media_type, color is palette.
+    const facetPool = [
+      ...hints(this.facets.region, "region"),
+      ...hints(this.facets.era, "timeframe"),
+      ...hints(this.facets.type, "media_type"),
+      ...hints(this.facets.color, "palette"),
+    ];
     return shuffled(artistPool)
       .slice(0, 2)
       .concat(shuffled(categoryPool).slice(0, 2))
@@ -329,7 +431,7 @@ export class TranquiloSearchBar extends HTMLElement {
   private renderHistoryChips(): void {
     let html = "";
     if (this.history.length > 0) {
-      html += `<div class="search-history-label">Recent searches</div><div class="search-history-chips">${this.history
+      html += `<div class="search-history-label">${escapeHtml(t("search.recent"))}</div><div class="search-history-chips">${this.history
         .map(
           (q) =>
             `<button type="button" class="search-history-chip">${CLOCK_SVG}<span>${escapeHtml(q)}</span></button>`,
@@ -338,10 +440,12 @@ export class TranquiloSearchBar extends HTMLElement {
     }
     const hintTerms = this.buildBrowseHint();
     if (hintTerms.length > 0) {
-      html += `<div class="search-hint-label">Browse by</div><div class="search-hint-chips">${hintTerms
+      html += `<div class="search-hint-label">${escapeHtml(t("search.browseBy"))}</div><div class="search-hint-chips">${hintTerms
         .map(
-          (term) =>
-            `<button type="button" class="search-hint-chip"><span>${escapeHtml(term)}</span></button>`,
+          (hint) =>
+            `<button type="button" class="search-hint-chip"><span>${escapeHtml(
+              hint.field ? facetLabel(hint.field, hint.value) : hint.value,
+            )}</span></button>`,
         )
         .join("")}</div>`;
     }
@@ -362,7 +466,9 @@ export class TranquiloSearchBar extends HTMLElement {
       .querySelectorAll<HTMLButtonElement>(".search-hint-chip")
       .forEach((chip, i) => {
         on(chip, () => {
-          this.inputEl.value = hintTerms[i];
+          // The stored value, not the (possibly translated) label: search
+          // matches stored values.
+          this.inputEl.value = hintTerms[i].value;
           this.submit();
         });
       });

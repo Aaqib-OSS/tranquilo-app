@@ -14,6 +14,26 @@
       "permanent": false
     }
   ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+        },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://us-assets.i.posthog.com; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com https://cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; media-src 'self' https://archive.org https://*.archive.org; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+        },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/v/:slug",
@@ -24,6 +44,18 @@
       "destination": "/api/v/s-:id"
     },
     {
+      "source": "/discover",
+      "destination": "/api/v/discover"
+    },
+    {
+      "source": "/category/:slug",
+      "destination": "/api/v/category-:slug"
+    },
+    {
+      "source": "/shelf/:id",
+      "destination": "/api/v/shelf-:id"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap"
     },
@@ -32,17 +64,25 @@
       "destination": "/api/og/:slug"
     },
     {
+      "source": "/v1/items",
+      "destination": "/api/items?audience=keyed"
+    },
+    {
+      "source": "/api/auth",
+      "destination": "/api/account?area=auth"
+    },
+    {
+      "source": "/api/boards",
+      "destination": "/api/account?area=boards"
+    },
+    {
       "source": "/img/:source/:id/:tier",
       "destination": "/api/img/:source/:id/:tier"
     }
   ],
   "crons": [
     {
-      "path": "/api/cron?job=analytics-report&days=30&label=Monthly",
-      "schedule": "7 9 1 * *"
-    },
-    {
-      "path": "/api/cron?job=analytics-report&days=92&label=Quarterly",
+      "path": "/api/cron?job=restore-drill-reminder",
       "schedule": "11 9 1 1,4,7,10 *"
     },
     {
@@ -56,6 +96,10 @@
     {
       "path": "/api/cron?job=health-check",
       "schedule": "13 8 * * *"
+    },
+    {
+      "path": "/api/cron?job=prune-visitor-data",
+      "schedule": "37 4 * * *"
     },
     {
       "path": "/api/cron?job=vercel-deployment-cleanup&commit=1",

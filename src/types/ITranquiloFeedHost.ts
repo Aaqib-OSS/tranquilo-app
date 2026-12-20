@@ -15,9 +15,19 @@ export interface FeedFilterState {
   category: string;
   artist: string | null;
   search: string | null;
-  concept: { label: string; filter: Record<string, unknown> } | null;
+  concept: {
+    label: string;
+    filter: Record<string, unknown>;
+    query?: string;
+  } | null;
   collectionFilter: boolean;
   storylineFilter: boolean;
+  // The Palette dropdown's own selection, or one set by tapping a
+  // per-item palette swatch -- composes with whichever mode above is
+  // active, merged into the ordinary feed's params.
+  paletteBucket: string | null;
+  // The search panel's institution dropdown; same composition as paletteBucket.
+  source: string | null;
 }
 
 export interface ITranquiloFeedHost {
@@ -25,7 +35,7 @@ export interface ITranquiloFeedHost {
   createPager(
     params: Record<string, unknown>,
     checkCategory?: boolean,
-    excludeIds?: Record<string, boolean> | null,
+    excludeKeys?: Record<string, boolean> | null,
   ): Pager;
   loadNextPage(pager: Pager): Promise<Item[]>;
   fillFirstScreen(pager: Pager, firstPage?: Item[]): Promise<Item[]>;
@@ -36,8 +46,9 @@ export interface ITranquiloFeedHost {
   // ---- Item resolution/cache (app.js's private network + cache layer,
   // shared with shelves and storylines, not feed-exclusive).
   resolveItemsByIds(ids: (string | number)[]): Promise<Item[]>;
-  fetchItemsByIds(
-    ids: string[],
+  resolveItemsByKeys(keys: string[]): Promise<Item[]>;
+  fetchItemsByKeys(
+    keys: string[],
   ): Promise<{ items?: Item[]; missing?: string[] }>;
   absorbPage(rows: Item[]): Item[];
 
@@ -49,9 +60,15 @@ export interface ITranquiloFeedHost {
   // elsewhere via ISlideBuilderHost's isCollected/toggleCollect.
   getCollection(): string[];
   collectionKeyFor(item: Item): string;
+  isCollectionKey(entry: string): boolean;
 
   // ---- Which mode is active right now.
   getFilterState(): FeedFilterState;
+  // Removes the filter banner and artist card, e.g. when results failed to load.
+  clearFilterBanner(): void;
+  // Address-bar path for the active filters ("/?q=sky&source=met", or a
+  // category landing page), "" when none.
+  filterUrl(): string;
   // Read-and-clear atomically so a second render() never re-honours a
   // link already consumed.
   consumeDeepLinkSlug(): string | null;

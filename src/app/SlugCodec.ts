@@ -13,6 +13,11 @@
 // Only the id half goes through this; the raw unencoded identity
 // (source-nativeId) is a separate contract owned by slideBuilder.ts's
 // slugFor(), which this class never re-derives.
+import { categoryFromPageSlug } from "../../lib/category-pages";
+import type { Category } from "../types/Item";
+
+const CATEGORY_V_PREFIX = "category-";
+
 export class SlugCodec {
   encodeId(source: string, rawId: string): string {
     let idPart = rawId;
@@ -56,6 +61,7 @@ export class SlugCodec {
   // /index.html#{slug} hash, still honoured since old shared links persist.
   slugFromLocation(): string {
     const fromPath = location.pathname.match(/^\/v\/(.+)$/);
+    if (fromPath?.[1].startsWith(CATEGORY_V_PREFIX)) return "";
     if (fromPath) {
       return this.decodeSlug(fromPath[1]);
     }
@@ -66,6 +72,22 @@ export class SlugCodec {
   // storyline vs. which artwork) with no hash-form equivalent.
   storylineIdFromLocation(): string {
     const m = location.pathname.match(/^\/s\/([^/]+)\/?$/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  isDiscoverLocation(): boolean {
+    return /^\/discover\/?$/.test(location.pathname);
+  }
+
+  categoryFromLocation(): Category | null {
+    const m = location.pathname.match(
+      /^\/(?:category\/|v\/category-)([^/]+)\/?$/,
+    );
+    return m ? categoryFromPageSlug(decodeURIComponent(m[1])) : null;
+  }
+
+  shelfIdFromLocation(): string {
+    const m = location.pathname.match(/^\/shelf\/([^/]+)\/?$/);
     return m ? decodeURIComponent(m[1]) : "";
   }
 }

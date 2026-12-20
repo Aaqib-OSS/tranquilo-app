@@ -20,17 +20,33 @@
 // Renders into light DOM, not a shadow root: every style already lives in
 // css/style.css.
 
+import {
+  type CitationStyle,
+  formatCitation,
+  publicationLabel,
+} from "../app/citation";
 import { licenseLabel } from "../app/licenseLabels";
-import { isRealArtist as isRealArtistLogic } from "../logic/logic";
+import { currentLocale, facetLabel, type MessageKey, t } from "../i18n/index";
+import { isNamedMaker } from "../logic/logic";
+import { PALETTE_BUCKET_SWATCH } from "../logic/paletteSwatches";
+import {
+  importTaxApplies,
+  PRINT_COUNTRIES,
+  printOptionsFor,
+  regionForCountry,
+} from "../logic/printOptions";
 import type { ITranquiloDetailModalHost } from "../types/ITranquiloDetailModalHost";
-import type { Item } from "../types/Item";
+import type { Item, TeaVoiceSource } from "../types/Item";
+import type { PrintQuoteResult } from "../types/PrintQuote";
 import { on } from "../utils/on";
 
-const DETAIL_MODAL_MARKUP = `
-<button class="detail-close" id="detailClose" aria-label="Close">&times;</button>
+// Built when the element mounts, with text from src/i18n escaped on the way
+// in (translations must never be parsed as markup).
+const detailModalMarkup = () => `
+<button class="detail-close" id="detailClose" aria-label="${escapeHtml(t("detail.close"))}">&times;</button>
 <div class="detail-shelf-position" id="detailShelfPosition" hidden></div>
-<button class="detail-shelf-nav prev" id="detailShelfPrev" type="button" aria-label="Previous in this shelf" hidden>&larr;</button>
-<button class="detail-shelf-nav next" id="detailShelfNext" type="button" aria-label="Next in this shelf" hidden>&rarr;</button>
+<button class="detail-shelf-nav prev" id="detailShelfPrev" type="button" aria-label="${escapeHtml(t("detail.shelfPrev"))}" hidden>&larr;</button>
+<button class="detail-shelf-nav next" id="detailShelfNext" type="button" aria-label="${escapeHtml(t("detail.shelfNext"))}" hidden>&rarr;</button>
 <div class="detail-modal-track" id="detailModalTrack"></div>
 `;
 
@@ -67,11 +83,18 @@ const FLAG_SVG =
 // Checkboxes, not buttons -- more than one can apply to the same
 // report. A free-text comment sits alongside them regardless of which (if
 // any) are checked; see wireReportMenu().
-const REPORT_CATEGORIES = [
-  "There's an issue with image",
-  "There's an issue with content",
-  "I'm having a technical issue (broken link)",
-  "Tell us more",
+//
+// `value` is what reaches /api/submit-collection (and the report email), so
+// it stays fixed English whatever the visitor's language; only `label` is
+// translated.
+const REPORT_CATEGORIES: ReadonlyArray<{ value: string; label: MessageKey }> = [
+  { value: "There's an issue with image", label: "detail.report.image" },
+  { value: "There's an issue with content", label: "detail.report.content" },
+  {
+    value: "I'm having a technical issue (broken link)",
+    label: "detail.report.technical",
+  },
+  { value: "Tell us more", label: "detail.report.more" },
 ];
 
 // The AI-disclosure badge on a Tea-tier caption. TranquiloStorylineMode.ts
@@ -96,13 +119,13 @@ const AI_DISCLOSURE_HTML =
   `</span>`;
 
 function licenseRow(item: Item): string {
-  const { label, deed } = licenseLabel(item?.license);
+  const { label, deed } = licenseLabel(item?.license, item?.url);
   if (!label) return "";
   const value = deed
     ? `<a class="meta-license-link" href="${escapeHtml(deed)}" target="_blank" rel="noopener license">${escapeHtml(label)}</a>`
     : escapeHtml(label);
   // Not metaRow(), which escapes its value -- this one carries a link.
-  return `<div class="meta-row"><span class="meta-label">License</span> ${value}</div>`;
+  return `<div class="meta-row"><span class="meta-label">${escapeHtml(t("detail.meta.license"))}</span> ${value}</div>`;
 }
 
 function metaRow(label: string, value: string | null | undefined): string {
@@ -119,7 +142,7 @@ function originRows(item: Item): string {
   const lifespan = item.artist_lifespan || "";
   if (nationality || lifespan) {
     rows += metaRow(
-      "Artist origin",
+      t("detail.meta.artistOrigin"),
       [nationality, lifespan].filter(Boolean).join(" · "),
     );
   }
@@ -132,16 +155,16 @@ function originRows(item: Item): string {
     // artist once rendered as "Culture: Netherlands" under that label.
     rows += metaRow(
       item.source === "europeana"
-        ? "Object origin"
+        ? t("detail.meta.objectOrigin")
         : item.attribution_type === "person"
-          ? "Origin"
-          : "Culture",
+          ? t("detail.meta.origin")
+          : t("detail.meta.culture"),
       [culture, period].filter(Boolean).join(" · "),
     );
   }
   // Older rows, and anything the split could not place, still have the raw
   // string. Showing it unlabelled-but-present beats dropping it.
-  if (!rows && item.bio) rows = metaRow("Origin", item.bio);
+  if (!rows && item.bio) rows = metaRow(t("detail.meta.origin"), item.bio);
   return rows;
 }
 
@@ -149,6 +172,31 @@ function originRows(item: Item): string {
 // but unconfirmed), the intro switches to softened language and each
 // hedged name gets a "Possibly" prefix, so it's never presented with a
 // grounded identification's confidence.
+// One dot per palette bucket the work was classified into. Arrives with the
+// detail fetch, so it is absent until then.
+function buildPaletteDotsHtml(item: Item): string {
+  const buckets = (item.palette_buckets ?? []).filter(
+    (bucket) => PALETTE_BUCKET_SWATCH[bucket],
+  );
+  if (!buckets.length) return "";
+  const dots = buckets
+    .map((bucket) => {
+      const bucketName = facetLabel("palette", bucket);
+      const tooltip = escapeHtml(
+        t("detail.palette.tooltip", {
+          bucket: bucketName,
+          bucketLower: bucketName.toLocaleLowerCase(),
+        }),
+      );
+      const label = escapeHtml(
+        t("detail.palette.find", { bucket: facetLabel("palette", bucket) }),
+      );
+      return `<button class="palette-dot" type="button" data-bucket="${escapeHtml(bucket)}" style="background-color:${PALETTE_BUCKET_SWATCH[bucket]}" aria-label="${label}" title="${tooltip}"></button>`;
+    })
+    .join("");
+  return `<div class="detail-palette" role="group" aria-label="${escapeHtml(t("filters.palette"))}">${dots}</div>`;
+}
+
 function buildCastSectionHtml(item: Item): string {
   if (!item.cast || (item.cast_tier !== "full" && item.cast_tier !== "partial"))
     return "";
@@ -176,15 +224,17 @@ function buildCastSectionHtml(item: Item): string {
   const peopleHtml = item.cast
     .map((person, idx) => {
       const hedgedPerson = person.attribution_confidence === "hedged";
-      const displayName = (hedgedPerson ? "Possibly " : "") + person.name;
+      const displayName = hedgedPerson
+        ? t("detail.cast.possibly", { name: person.name })
+        : person.name;
       const tidbitHtml =
         person.status === "grounded" && person.tidbit
           ? `<p>${escapeHtml(person.tidbit)}</p>${
               person.source_url
-                ? `<a class="source-link" href="${person.source_url}" target="_blank" rel="noopener"><span class="link-text">Source</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>`
+                ? `<a class="source-link" href="${escapeHtml(person.source_url)}" target="_blank" rel="noopener"><span class="link-text">${escapeHtml(t("detail.source"))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>`
                 : ""
             }`
-          : '<p class="cast-no-tidbit">No verified detail available yet.</p>';
+          : `<p class="cast-no-tidbit">${escapeHtml(t("detail.cast.noDetail"))}</p>`;
       return (
         `<li class="cast-person">` +
         `<button class="cast-person-toggle" type="button" aria-expanded="false" data-cast-idx="${idx}">` +
@@ -200,7 +250,7 @@ function buildCastSectionHtml(item: Item): string {
   return (
     `<div class="cast-section">` +
     `<button class="cast-toggle" type="button" aria-expanded="false">` +
-    `<span>Meet the Cast</span>${CHEVRON_SVG}</button>` +
+    `<span>${escapeHtml(t("detail.cast.title"))}</span>${CHEVRON_SVG}</button>` +
     `<div class="cast-panel" hidden>${
       introHtml
     }<ul class="cast-list">${peopleHtml}</ul>${contextDetailHtml}</div>` +
@@ -324,14 +374,17 @@ function wireReportMenu(
           kind: "report",
           itemSource: item.source,
           itemNativeId: item.id,
+          // Fixed English, like the category values: this is report data
+          // for the team, not text shown to the visitor.
           itemTitle: item.title || "Untitled",
           itemUrl: `${location.origin}/v/${encodeURIComponent(`${item.source}-${item.id}`)}`,
           categories,
           comment,
+          locale: currentLocale(),
         }),
       }).catch(() => {});
 
-      host.showToast("Thanks, your feedback has been sent. We'll take a look.");
+      host.showToast(t("detail.report.thanks"));
       closeMenu();
     });
   }
@@ -342,14 +395,14 @@ function wireReportMenu(
 // copy itself rather than a different badge or box treatment, so every
 // confidence tier shares one visual style.
 function buildTwistSectionHtml(item: Item): string {
-  if (!item.twist_category) return "";
+  if (!item.twist_category || !item.twist_story) return "";
   const sourceLinkHtml = item.twist_source_url
-    ? `<a class="source-link" href="${item.twist_source_url}" target="_blank" rel="noopener"><span class="link-text">Source</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>`
+    ? `<a class="source-link" href="${escapeHtml(item.twist_source_url)}" target="_blank" rel="noopener"><span class="link-text">${escapeHtml(t("detail.source"))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>`
     : "";
   return (
     `<div class="twist-box">` +
-    `<div class="twist-label">${TWIST_SVG}<span>The Twist</span></div>` +
-    `<p>${escapeHtml(item.twist_story || "")}</p>${sourceLinkHtml}</div>`
+    `<div class="twist-label">${TWIST_SVG}<span>${escapeHtml(t("detail.twist"))}</span></div>` +
+    `<p>${escapeHtml(item.twist_story)}</p>${sourceLinkHtml}</div>`
   );
 }
 
@@ -364,6 +417,28 @@ const TEA_SOURCE_SVG =
   '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>' +
   '<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>';
 
+// A book behind a claim gets its own icon, linking to where a reader can
+// get it.
+const TEA_BOOK_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>' +
+  '<path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>';
+
+function teaBookSourceHtml(src: TeaVoiceSource): string {
+  const pub = src.publication;
+  if (!pub?.url) return "";
+  const label = publicationLabel(pub);
+  const tip = src.text ? `${src.text} — ${label}` : label;
+  return (
+    `<a class="tea-book-source" href="${escapeHtml(pub.url)}" ` +
+    'target="_blank" rel="noopener noreferrer" ' +
+    `title="${escapeHtml(tip)}" ` +
+    `aria-label="${escapeHtml(t("detail.bookSource", { title: pub.title }))}">` +
+    `${TEA_BOOK_SVG}</a>`
+  );
+}
+
 function sourceHostLabel(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "");
@@ -371,6 +446,205 @@ function sourceHostLabel(url: string): string {
     // Never let a malformed stored URL take down the whole modal.
     return "source";
   }
+}
+
+// "Cite this work": MLA, APA and ABNT (the Brazilian standard), each with
+// its own Copy button. Collapsed until asked for.
+const CITATION_STYLES: { style: CitationStyle; label: string }[] = [
+  { style: "mla", label: "MLA" },
+  { style: "apa", label: "APA" },
+  { style: "abnt", label: "ABNT" },
+];
+
+function citeButtonHtml(): string {
+  return `<button class="btn-cite" type="button" aria-expanded="false">${escapeHtml(t("detail.cite.button"))}</button>`;
+}
+
+function citePanelHtml(item: Item): string {
+  return `<div class="cite-panel" hidden>${CITATION_STYLES.map(
+    ({ style, label }) =>
+      `<div class="cite-row" data-style="${style}"><span class="cite-style">${label}</span>` +
+      `<p class="cite-text">${escapeHtml(formatCitation(item, style))}</p>` +
+      `<button class="cite-copy" type="button">${escapeHtml(t("detail.cite.copy"))}</button></div>`,
+  ).join("")}</div>`;
+}
+
+function wireCite(container: HTMLElement): void {
+  const btn = container.querySelector<HTMLButtonElement>(".btn-cite");
+  const panel = container.querySelector<HTMLElement>(".cite-panel");
+  if (!btn || !panel) return;
+  on(btn, () => {
+    panel.hidden = !panel.hidden;
+    btn.setAttribute("aria-expanded", String(!panel.hidden));
+  });
+  for (const row of panel.querySelectorAll<HTMLElement>(".cite-row")) {
+    const copy = row.querySelector<HTMLButtonElement>(".cite-copy");
+    const text = row.querySelector(".cite-text")?.textContent ?? "";
+    if (!copy) continue;
+    // The button's own label confirms the copy (then resets), so the
+    // click is never indistinguishable from a no-op.
+    const flash = (key: MessageKey) => {
+      copy.textContent = t(key);
+      setTimeout(() => {
+        copy.textContent = t("detail.cite.copy");
+      }, 2000);
+    };
+    on(copy, () => {
+      if (!navigator.clipboard?.writeText) return flash("detail.cite.failed");
+      navigator.clipboard.writeText(text).then(
+        () => flash("detail.cite.copied"),
+        () => flash("detail.cite.failed"),
+      );
+    });
+  }
+}
+
+function wirePrint(
+  container: HTMLElement,
+  item: Item,
+  host: ITranquiloDetailModalHost,
+): void {
+  const btn = container.querySelector<HTMLButtonElement>(".btn-print");
+  const panel = container.querySelector<HTMLElement>(".print-panel");
+  if (!btn || !panel) return;
+  const panelEl: HTMLElement = panel;
+  const orientation =
+    (item.master_width ?? 0) > (item.master_height ?? 0) ? "hor" : "ver";
+  const mockup = (p: string) =>
+    `<div class="mockup mockup-${p}" data-orientation="${orientation}">` +
+    `<div class="mockup-surface"><img src="${escapeHtml(item.img)}" alt="" loading="lazy" decoding="async"></div></div>`;
+  const countryName = (code: string) =>
+    new Intl.DisplayNames([currentLocale()], { type: "region" }).of(code) ??
+    code;
+  const money = (amount: number, currency: string) =>
+    new Intl.NumberFormat(currentLocale(), {
+      style: "currency",
+      currency,
+    }).format(amount);
+  let renderId = 0;
+
+  function fillQuote(
+    row: HTMLElement,
+    country: string,
+    result: PrintQuoteResult | null,
+  ) {
+    const price = row.querySelector<HTMLElement>(".print-price");
+    const delivery = row.querySelector<HTMLElement>(".print-delivery");
+    if (!price || !delivery) return;
+    if (!result) {
+      price.textContent = t("detail.print.priceUnavailable");
+    } else if (!result.available) {
+      price.textContent = t("detail.print.notAvailable", {
+        country: countryName(country),
+      });
+    } else {
+      price.textContent = money(result.total, result.currency);
+      const days =
+        result.minDays !== null && result.maxDays !== null
+          ? t("detail.print.deliveryDays", {
+              min: String(result.minDays),
+              max: String(result.maxDays),
+            })
+          : "";
+      delivery.textContent = [
+        t("detail.print.deliveryIncluded", {
+          price: money(result.delivery, result.currency),
+        }),
+        days,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+  }
+
+  function render(country: string, refocus = false) {
+    const id = ++renderId;
+    const region = regionForCountry(country);
+    const products = printOptionsFor(item, region);
+    const countries = [...PRINT_COUNTRIES].sort((a, b) =>
+      countryName(a).localeCompare(countryName(b), currentLocale()),
+    );
+    panelEl.innerHTML =
+      `<label class="print-ship-to"><span>${escapeHtml(t("detail.print.shipTo"))}</span><select>${countries
+        .map(
+          (code) =>
+            `<option value="${code}"${code === country ? " selected" : ""}>${escapeHtml(countryName(code))}</option>`,
+        )
+        .join("")}</select></label>` +
+      products
+        .map((p) => {
+          const name = t(`print.product.${p}` as MessageKey);
+          return (
+            `<div class="print-option" data-product="${p}">` +
+            `<button class="print-thumb" type="button" aria-expanded="false" aria-label="${escapeHtml(t("detail.print.showMockup", { product: name }))}">${mockup(p)}</button>` +
+            `<span class="print-label"><span class="print-name">${escapeHtml(name)}</span>` +
+            `<span class="print-size">${escapeHtml(t(`print.size.${p}` as MessageKey))}</span></span>` +
+            `<span class="print-quote"><span class="print-price" aria-live="polite">${escapeHtml(t("detail.print.priceLoading"))}</span>` +
+            `<span class="print-delivery"></span></span>` +
+            `<div class="print-mockup-large" hidden>${mockup(p)}` +
+            `<p class="print-mockup-note">${escapeHtml(t("detail.print.mockupNote"))}</p></div></div>`
+          );
+        })
+        .join("") +
+      `<p class="print-soon">${[
+        t("detail.print.approximate"),
+        importTaxApplies(region) && t("detail.print.importTax"),
+        t("detail.print.soon"),
+      ]
+        .filter(Boolean)
+        .map((text) => escapeHtml(text as string))
+        .join(" ")}</p>`;
+    const select = panelEl.querySelector<HTMLSelectElement>(
+      ".print-ship-to select",
+    );
+    if (select) {
+      on(select, "change", () => render(select.value, true));
+      if (refocus) select.focus();
+    }
+    const rows = [...panelEl.querySelectorAll<HTMLElement>(".print-option")];
+    for (const row of rows) {
+      const thumb = row.querySelector<HTMLButtonElement>(".print-thumb");
+      const large = row.querySelector<HTMLElement>(".print-mockup-large");
+      if (!thumb || !large) continue;
+      on(thumb, () => {
+        const opening = large.hidden;
+        for (const other of rows) {
+          const otherLarge = other.querySelector<HTMLElement>(
+            ".print-mockup-large",
+          );
+          if (otherLarge) otherLarge.hidden = true;
+          other
+            .querySelector(".print-thumb")
+            ?.setAttribute("aria-expanded", "false");
+        }
+        large.hidden = !opening;
+        thumb.setAttribute("aria-expanded", String(opening));
+      });
+      host
+        .printQuote(item, row.dataset.product ?? "", country)
+        .then(
+          (result) => result,
+          () => null,
+        )
+        .then((result) => {
+          if (id === renderId) fillQuote(row, country, result);
+        });
+    }
+  }
+
+  host.printCountry(item).then((detected) => {
+    if (!detected) return;
+    if (!printOptionsFor(item, regionForCountry(detected)).length) return;
+    render(detected.toUpperCase());
+    btn.hidden = false;
+  });
+  on(btn, () => {
+    panel.hidden = !panel.hidden;
+    btn.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) {
+      host.trackEvent("print_panel_open", { category: item.category ?? null });
+    }
+  });
 }
 
 function buildTeaSourcesHtml(item: Item): string {
@@ -383,9 +657,12 @@ function buildTeaSourcesHtml(item: Item): string {
 
   return (
     `<div class="tea-sources">` +
-    `<span class="tea-sources-label">Sources</span>${sources
+    `<span class="tea-sources-label">${escapeHtml(t("detail.sources"))}</span>${sources
       .map((src) => {
         if (!src?.url) return "";
+        const book = teaBookSourceHtml(src);
+        // A claim whose source is the book itself needs only the book icon.
+        if (book && src.publication?.url === src.url) return book;
         // The tooltip carries the claim this link actually backs, plus the
         // host -- "show the source on hover" is only useful if it says
         // WHICH part of the caption it supports.
@@ -395,8 +672,8 @@ function buildTeaSourcesHtml(item: Item): string {
           `<a class="tea-source" href="${escapeHtml(src.url)}" ` +
           'target="_blank" rel="noopener noreferrer" ' +
           `title="${escapeHtml(tip)}" ` +
-          `aria-label="Source: ${escapeHtml(host)}">` +
-          `${TEA_SOURCE_SVG}</a>`
+          `aria-label="${escapeHtml(t("detail.sourceHost", { host }))}">` +
+          `${TEA_SOURCE_SVG}</a>${book}`
         );
       })
       .join("")}</div>`
@@ -435,6 +712,8 @@ export class TranquiloDetailModal extends HTMLElement {
   // rather than a dot timeline, since shelves aren't bounded to a small
   // fixed count. No wraparound at the boundaries.
   private shelfItems: Item[] | null = null;
+  private singleItem: Item[] | null = null;
+  private detailInFlight = new Set<string>();
   private shelfIndex = 0;
   private shelfObserver: IntersectionObserver | null = null;
 
@@ -450,7 +729,7 @@ export class TranquiloDetailModal extends HTMLElement {
   // close does nothing special.
   private storylineHandoff: StorylineHandoffRestoreDetail | null = null;
 
-  // Throws a clear error instead of a silent null if DETAIL_MODAL_MARKUP and
+  // Throws a clear error instead of a silent null if detailModalMarkup() and
   // a selector below ever drift apart.
   private requireEl<T extends Element>(selector: string): T {
     const el = this.querySelector<T>(selector);
@@ -480,7 +759,7 @@ export class TranquiloDetailModal extends HTMLElement {
     if (this.getAttribute("data-detail-modal-mounted") === "1") return;
     this.setAttribute("data-detail-modal-mounted", "1");
 
-    this.innerHTML = DETAIL_MODAL_MARKUP;
+    this.innerHTML = detailModalMarkup();
     this.closeBtn = this.requireEl<HTMLButtonElement>("#detailClose");
     this.trackEl = this.requireEl<HTMLElement>("#detailModalTrack");
     this.shelfPositionEl = this.requireEl<HTMLElement>("#detailShelfPosition");
@@ -515,12 +794,16 @@ export class TranquiloDetailModal extends HTMLElement {
   private updateShelfPosition(index: number): void {
     if (!this.shelfItems) return;
     this.shelfIndex = index;
-    this.shelfPositionEl.textContent = `${index + 1} of ${this.shelfItems.length}`;
+    this.shelfPositionEl.textContent = t("slide.position", {
+      index: index + 1,
+      total: this.shelfItems.length,
+    });
     this.shelfPrevEl.disabled = index === 0;
     this.shelfNextEl.disabled = index === this.shelfItems.length - 1;
     this.requireApp().sampleArtworkColor(this.shelfItems[index], (tint) => {
       this.style.backgroundColor = tint || "";
     });
+    this.ensureDetail(index);
   }
 
   private observeShelfTrack(): void {
@@ -557,18 +840,19 @@ export class TranquiloDetailModal extends HTMLElement {
 
   private buildDetailContentHtml(item: Item): string {
     const host = this.requireApp();
-    const isRealArtist = isRealArtistLogic(item.artist);
+    // A culture or period label ("Italian 16th Century") stays plain text,
+    // like "Unknown": many makers, so there is no one author to show more of.
     let artistLine = item.artist
-      ? isRealArtist
+      ? isNamedMaker(item.artist)
         ? `<button class="artist-link" type="button">${escapeHtml(item.artist)}</button>`
         : `<span>${escapeHtml(item.artist)}</span>`
       : "";
     // Labelled since a lone "Unknown" would otherwise read as though
     // something failed to load rather than an honest attribution.
     if (artistLine)
-      artistLine = `<span class="meta-label">Artist</span> ${artistLine}`;
+      artistLine = `<span class="meta-label">${escapeHtml(t("detail.meta.artist"))}</span> ${artistLine}`;
     const dateLine = item.date
-      ? `<span class="sep">&middot;</span><span class="meta-label">Created</span> ${escapeHtml(item.date)}`
+      ? `<span class="sep">&middot;</span><span class="meta-label">${escapeHtml(t("detail.meta.created"))}</span> ${escapeHtml(item.date)}`
       : "";
     // Same storyline chip the main feed renders, for entry points that
     // only ever land here.
@@ -586,51 +870,56 @@ export class TranquiloDetailModal extends HTMLElement {
     return (
       `${
         item.img
-          ? `<div class="d-frame loading"><div class="art-skeleton"></div><img alt="${escapeHtml(item.title || "Untitled")}"></div>`
+          ? `<div class="d-frame loading"><div class="art-skeleton"></div><img alt="${escapeHtml(item.title || t("common.untitled"))}"></div>`
           : ""
-      }<div class="cat-label">${escapeHtml(item.category)}</div>` +
-      `<h2 class="art-title">${escapeHtml(item.title || "Untitled")}</h2>` +
+      }<div class="cat-label">${escapeHtml(facetLabel("category", item.category ?? ""))}</div>` +
+      `<h2 class="art-title">${escapeHtml(item.title || t("common.untitled"))}</h2>` +
       `<p class="art-meta">${artistLine}${dateLine}</p>${storylineChipHtml}${
         setOfWorksChipHtml
         // Reuses shareItem()/.btn-share as-is, a second entry point onto
         // the feed's existing mechanism.
-      }<div class="caption-actions"><button class="btn-share" type="button" aria-label="Copy share link">` +
-      `${SHARE_SVG}</button><button class="btn-report" type="button" aria-label="Report a problem" aria-haspopup="true" aria-expanded="false">${FLAG_SVG}</button>` +
+      }<div class="caption-actions"><button class="btn-share" type="button" aria-label="${escapeHtml(t("slide.share"))}">` +
+      `${SHARE_SVG}</button><button class="btn-report" type="button" aria-label="${escapeHtml(t("detail.report.button"))}" aria-haspopup="true" aria-expanded="false">${FLAG_SVG}</button>` +
       `<div class="report-menu" hidden role="menu">${REPORT_CATEGORIES.map(
         (c) =>
-          `<label class="report-checkbox"><input type="checkbox" value="${escapeHtml(c)}">${escapeHtml(c)}</label>`,
+          `<label class="report-checkbox"><input type="checkbox" value="${escapeHtml(c.value)}">${escapeHtml(t(c.label))}</label>`,
       ).join(
         "",
-      )}<textarea class="report-comment" maxlength="2000" placeholder="Anything else? (optional)"></textarea>` +
-      `<button class="report-send" type="button">Send</button></div></div>${buildTwistSectionHtml(
+      )}<textarea class="report-comment" maxlength="2000" placeholder="${escapeHtml(t("detail.report.commentPlaceholder"))}"></textarea>` +
+      `<button class="report-send" type="button">${escapeHtml(t("detail.report.send"))}</button></div></div>${buildTwistSectionHtml(
         item,
       )}${
         item.caption_tea || item.caption_basic
           ? `<div class="fact-box">` +
-            `<div class="fact-label">${item.caption_tea ? "Did you know?" : "Basic Information"}` +
+            `<div class="fact-label">${escapeHtml(item.caption_tea ? t("detail.fact.didYouKnow") : t("detail.fact.basic"))}` +
             `${item.caption_tea ? AI_DISCLOSURE_HTML : ""}</div>` +
             `<p>${escapeHtml(item.caption_tea || item.caption_basic || "")}</p>${buildTeaSourcesHtml(
               item,
             )}</div>`
           : ""
-      }${buildCastSectionHtml(item)}<div class="rule"></div>` +
+      }${buildPaletteDotsHtml(item)}${buildCastSectionHtml(item)}<div class="rule"></div>` +
       `<div class="d-body">${
         // Labelled rows. metaRow() renders nothing (not an empty <div>)
         // when the value is missing.
-        metaRow("Material", item.medium)
+        metaRow(t("detail.meta.material"), item.medium)
       }${
         originRows(item)
         // Set only when `date` describes the photograph rather than the
         // object, labelled separately so it never reads as the creation date.
       }${
-        metaRow("Date of photograph", item.photograph_date)
+        metaRow(t("detail.meta.photographDate"), item.photograph_date)
+        // Who photographed the work, credited apart from its maker. Absent
+        // for most rows, and metaRow() then renders nothing.
+      }${
+        metaRow(t("detail.meta.photographer"), item.photographer)
         // "Provenance", not "Credit" -- non-provenance text is blanked at
         // ingestion, so anything reaching here has earned the label.
-      }${metaRow("Provenance", item.credit)}${metaRow("Tagged", item.tags)}${
+      }${metaRow(t("detail.meta.provenance"), item.credit)}${metaRow(t("detail.meta.tagged"), item.tags)}${
         licenseRow(item)
+        // Actions, not metadata: grouped after a divider (.detail-actions).
         // sourceLinkLabel() rather than an inline lookup, so this and the
         // lightbox's link can't drift into naming the institution two ways.
-      }<div style="margin-top:14px;"><a class="source-link" href="${item.url}" target="_blank" rel="noopener"><span class="link-text">View ${escapeHtml(host.sourceLinkPreposition(item))} ${escapeHtml(host.sourceLinkLabel(item))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a></div>` +
+      }<div class="detail-actions"><div class="detail-actions-row"><a class="source-link" href="${escapeHtml(item.url ?? "")}" target="_blank" rel="noopener"><span class="link-text">${escapeHtml(host.sourceLinkText(item))}</span><span class="link-arrow" aria-hidden="true">&rarr;</span></a>${citeButtonHtml()}<button class="btn-print" type="button" aria-expanded="false" hidden>${escapeHtml(t("detail.print.button"))}</button></div>${citePanelHtml(item)}<div class="print-panel" hidden></div></div>` +
       `</div>`
     );
   }
@@ -638,10 +927,11 @@ export class TranquiloDetailModal extends HTMLElement {
   private wireDetailContentInteractions(
     container: HTMLElement,
     item: Item,
+    rewireFrame = true,
   ): void {
     const host = this.requireApp();
     const dFrame = container.querySelector<HTMLElement>(".d-frame");
-    if (dFrame) {
+    if (dFrame && rewireFrame) {
       // Always rendered together by buildDetailContentHtml, so guaranteed
       // present whenever dFrame is.
       const dSkeleton = dFrame.querySelector(".art-skeleton") as HTMLElement;
@@ -655,13 +945,26 @@ export class TranquiloDetailModal extends HTMLElement {
         item,
         "display",
       );
-      on(dFrame, () => {
-        if (dImageState.isFailed()) dImageState.retry();
+      on(dFrame, (event) => {
+        if (event.target !== dImg && dImageState.isFailed()) {
+          dImageState.retry();
+        }
+      });
+      on(dImg, (event) => {
+        if (dFrame.classList.contains("nudity-gated")) return;
+        if (dImageState.isFailed()) {
+          dImageState.retry();
+          event.stopPropagation();
+          return;
+        }
+        host.openLightbox(item.img, item.title || t("common.untitled"), item);
       });
     }
     const shareBtn = container.querySelector<HTMLButtonElement>(".btn-share");
     if (shareBtn) on(shareBtn, () => host.shareItem(item));
     wireReportMenu(container, item, host);
+    wireCite(container);
+    wirePrint(container, item, host);
 
     const storylineChipBtn =
       container.querySelector<HTMLButtonElement>(".storyline-chip");
@@ -693,7 +996,60 @@ export class TranquiloDetailModal extends HTMLElement {
         host.setArtistFilter(item.artist ?? "");
       });
     }
+    container.querySelectorAll<HTMLElement>(".palette-dot").forEach((dot) => {
+      const bucket = dot.dataset.bucket;
+      if (!bucket) return;
+      on(dot, () => {
+        this.openedFromShelves = false;
+        this.close();
+        host.applyPaletteFilter(bucket);
+      });
+    });
     wireCastSection(container);
+  }
+
+  // Fetches the curated text for the page at `index` and its neighbours,
+  // then re-renders each page that is still showing. The artwork frame is
+  // carried over untouched so its image does not reload or flicker.
+  private ensureDetail(index: number): void {
+    const items = this.shelfItems ?? this.singleItem;
+    if (!items) return;
+    for (const at of [index, index + 1, index - 1]) {
+      const item = items[at];
+      const page = this.trackEl.children[at] as HTMLElement | undefined;
+      if (!item || !page || item._detail) continue;
+      const key = `${item.source}:${item.id}`;
+      if (this.detailInFlight.has(key)) continue;
+      this.detailInFlight.add(key);
+      this.requireApp()
+        .fetchItemDetail(item)
+        .then((detail) => {
+          item.caption_tea = detail.caption_tea;
+          item.tea_voice_sources = detail.tea_voice_sources;
+          item.cast = detail.cast;
+          item.cast_context = detail.cast_context;
+          item.twist_story = detail.twist_story;
+          item.twist_source_url = detail.twist_source_url;
+          item.palette_buckets = detail.palette_buckets;
+          item._detail = true;
+          const inner = page.querySelector<HTMLElement>(".detail-modal-inner");
+          if (inner?.isConnected) this.refreshPage(inner, item);
+        })
+        .catch((err) => {
+          console.error("detail: curated text failed to load", err);
+        })
+        .finally(() => {
+          this.detailInFlight.delete(key);
+        });
+    }
+  }
+
+  private refreshPage(inner: HTMLElement, item: Item): void {
+    const frame = inner.querySelector<HTMLElement>(".d-frame");
+    inner.innerHTML = this.buildDetailContentHtml(item);
+    const fresh = inner.querySelector<HTMLElement>(".d-frame");
+    if (frame && fresh) fresh.replaceWith(frame);
+    this.wireDetailContentInteractions(inner, item, !frame);
   }
 
   private buildPage(item: Item): HTMLElement {
@@ -730,6 +1086,7 @@ export class TranquiloDetailModal extends HTMLElement {
 
     const browsingShelf = !!(shelfContext && shelfContext.items.length > 1);
     this.shelfItems = browsingShelf && shelfContext ? shelfContext.items : null;
+    this.singleItem = browsingShelf ? null : [item];
 
     this.trackEl.innerHTML = "";
     (browsingShelf && shelfContext ? shelfContext.items : [item]).forEach(
@@ -761,6 +1118,7 @@ export class TranquiloDetailModal extends HTMLElement {
       host.sampleArtworkColor(item, (tint) => {
         if (tint) this.style.backgroundColor = tint;
       });
+      this.ensureDetail(0);
     }
     host.pushOverlayHistoryState("detail");
   }
@@ -771,6 +1129,7 @@ export class TranquiloDetailModal extends HTMLElement {
     this.shelfObserver?.disconnect();
     this.shelfObserver = null;
     this.shelfItems = null;
+    this.singleItem = null;
     this.shelfIndex = 0;
     // Restore Discover if that's where this view came from -- shelvesMode
     // was only closed to make room for this panel, not because the user
