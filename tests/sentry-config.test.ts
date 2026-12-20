@@ -15,8 +15,24 @@ const src = readFileSync(
 );
 
 describe("lib/sentry.ts PII policy", () => {
-  it("explicitly disables sendDefaultPii rather than relying on an inherited default", () => {
-    expect(src).toMatch(/sendDefaultPii:\s*false/);
+  it("turns every dataCollection collector off rather than inheriting the SDK defaults", () => {
+    const init = src.slice(src.indexOf("Sentry.init({"));
+    for (const key of [
+      "userInfo",
+      "cookies",
+      "httpHeaders",
+      "urlQueryParams",
+      "databaseQueryData",
+      "queues",
+      "stackFrameVariables",
+    ]) {
+      expect(init).toMatch(new RegExp(`${key}:\\s*false`));
+    }
+    expect(init).toMatch(/httpBodies:\s*\[\]/);
+    for (const key of ["graphQL", "genAI", "mcp"]) {
+      expect(init).toMatch(new RegExp(`${key}:\\s*\\{[^}]*\\}`));
+    }
+    expect(init).not.toMatch(/:\s*true/);
   });
 
   it("scrubs cookies, auth headers and any user object from every event and transaction", () => {

@@ -10,10 +10,9 @@
 
 import * as Sentry from "@sentry/node";
 
-// PII policy: this project has no visitor accounts, so nothing here should
-// ever carry a name/email/session id. `sendDefaultPii: false` is set
-// explicitly (it's already the SDK default) so this file states the policy
-// rather than silently inheriting one that could change upstream.
+// PII policy: nothing here should ever carry a name/email/session id.
+// `dataCollection` turns every collector off explicitly: since SDK 11 the
+// defaults collect user info, cookies, headers, bodies and local variables.
 // scrubEvent() is a second, redundant layer stripping cookies/auth
 // headers/any `user` object before an event leaves the process.
 function scrubEvent<T extends Sentry.Event>(event: T): T {
@@ -31,7 +30,19 @@ function scrubEvent<T extends Sentry.Event>(event: T): T {
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
   environment: process.env.VERCEL_ENV || "development",
-  sendDefaultPii: false,
+  dataCollection: {
+    userInfo: false,
+    cookies: false,
+    httpHeaders: false,
+    httpBodies: [],
+    urlQueryParams: false,
+    graphQL: { document: false, variables: false },
+    genAI: { inputs: false, outputs: false },
+    mcp: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    queues: false,
+    stackFrameVariables: false,
+  },
   // Off (0) unless explicitly turned on via env -- a sampling/cost decision,
   // not a code change. Set SENTRY_TRACES_SAMPLE_RATE in Vercel to enable.
   tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE) || 0,
