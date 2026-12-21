@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountCollection, signInSaves } from "../src/app/AccountCollection";
 import { CollectionStore } from "../src/app/CollectionStore";
 
+vi.mock("../src/lib/callApi", () => ({
+  callApi: (...args: Parameters<typeof fetch>) => fetch(...args),
+}));
+
 const KEY = "tranquilo:collection";
 let store: Record<string, string>;
 let calls: { url: string; body: unknown }[];

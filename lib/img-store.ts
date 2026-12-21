@@ -60,12 +60,16 @@ function cdnUrlFor(
   return `${base}/${String(objectKey).replace(/^\/+/, "")}`;
 }
 
+interface CdnBase {
+  cdnBaseUrl?: string;
+}
+
 // Returns { from: "cdn", url } or { from: "blob" } -- the caller keeps its
 // existing Blob logic for the latter, so every row written before the
 // migration (object_key NULL) behaves exactly as it did before.
 function resolveHit(
   entry: ImgCacheEntry | null | undefined,
-  config: Partial<Pick<ImgS3Config, "cdnBaseUrl">> | null | undefined,
+  config: CdnBase | null | undefined,
 ): CacheHit {
   const key = entry?.object_key;
   const base = config?.cdnBaseUrl;

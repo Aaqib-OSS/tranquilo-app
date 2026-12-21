@@ -31,7 +31,12 @@
 // Required env vars: BLOB_READ_WRITE_TOKEN, DATABASE_URL,
 // BLOB_USAGE_SOFT_CAP_BYTES (optional).
 
-import { head as rawHead, put as rawPut } from "@vercel/blob";
+import {
+  type HeadBlobResult,
+  type PutBlobResult,
+  head as rawHead,
+  put as rawPut,
+} from "@vercel/blob";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 // Wrapped rather than counted at call sites, so a new call site can't
 // go uncounted. Failures count too -- Vercel bills either way.
@@ -54,6 +59,7 @@ import {
   MAX_ORIGIN_BYTES,
   type OriginError,
 } from "../../../../lib/img-origin-fetch.ts";
+import type { PutResult } from "../../../../lib/img-s3.ts";
 import * as s3 from "../../../../lib/img-s3.ts";
 import * as store from "../../../../lib/img-store.ts";
 import { rateLimitOrRespond } from "../../../../lib/img-visitor-rate-limit.ts";
@@ -251,6 +257,10 @@ async function bookShed(writes: Promise<unknown>[]) {
 // to origin directly; lightbox falls back to the cached display blob
 // instead, since redirecting to its origin would be the heaviest
 // possible museum request.
+interface DisplayBlob {
+  url: string;
+}
+
 type ShedPlan =
   | { kind: "origin" }
   | { kind: "display"; url: string }
@@ -258,24 +268,29 @@ type ShedPlan =
 
 async function shedPlan(
   tier: ImgTier,
-  lookupDisplayBlob: () => Promise<{ url: string }>,
+  lookupDisplayBlob: () => Promise<DisplayBlob>,
 ): Promise<ShedPlan> {
   if (canShedToOrigin(tier)) {
     return { kind: "origin" };
   }
   try {
-    const blob = await lookupDisplayBlob();
+    const blob: DisplayBlob = await lookupDisplayBlob();
     return { kind: "display", url: blob.url };
   } catch (_e) {
     return { kind: "unavailable" };
   }
 }
 
+interface TransformedImage {
+  buf: Buffer;
+  contentType: string;
+}
+
 async function transformForTier(
   buf: Buffer,
   contentType: string,
   tier: string,
-): Promise<{ buf: Buffer; contentType: string }> {
+): Promise<TransformedImage> {
   if (tier === "display") {
     // Measured before building: 19 sampled display images re-encode at
     // WebP q82 for a 66.3% saving (56-75% per source), none got bigger.
@@ -496,7 +511,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Skipped entirely once S3 is on -- see shouldConsultBlob().
     if (shouldConsultBlob(s3Config)) {
       try {
-        const existing = await head(pathname);
+        const existing: HeadBlobResult = await head(pathname);
         // RESPOND FIRST -- the hit counter and LRU recency stamp below
         // are bookkeeping the visitor doesn't depend on. They used to
         // be awaited before the response, costing two extra Neon round
@@ -660,7 +675,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
-    const transformed = await sentry.Sentry.startSpan(
+    const transformed: TransformedImage = await sentry.Sentry.startSpan(
       {
         op: "img.transform",
         name: "img-proxy.transform",
@@ -739,7 +754,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const hash = objectKeys.contentHash(outBuf);
       const key = objectKeys.objectKeyFor(source, id, tier, hash);
       objectKey = key;
-      const result = await sentry.Sentry.startSpan(
+      const result: PutResult = await sentry.Sentry.startSpan(
         {
           op: "http.client",
           name: "img-proxy.s3-put",
@@ -802,7 +817,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // S3 not configured at all -- the original Blob write, unchanged.
-    const written = await put(pathname, outBuf, {
+    const written: PutBlobResult = await put(pathname, outBuf, {
       access: "public",
       addRandomSuffix: false,
       contentType: outContentType,

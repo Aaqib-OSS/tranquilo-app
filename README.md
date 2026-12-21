@@ -139,3 +139,131 @@ Found a security issue? Please see [SECURITY.md](SECURITY.md) rather than openin
 | [SECURITY.md](SECURITY.md) | What this project handles, and how to report a vulnerability |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to propose and submit changes |
 | [AGENTS.md](AGENTS.md) | Conventions for AI coding agents working in this repo |
+
+## Provisioning infrastructure
+
+0. Prerequisites: Bun 1.x, AWS CLI v2, jq
+```
+bun --version && aws --version && jq --version
+```
+
+1. Install cloudgear (not published to a registry yet)
+```
+git clone https://github.com/elaous/cloudgear.git ~/cloudgear
+cd ~/cloudgear
+bun install
+bun run link          # links the cloudgear CLI and the @cloudgear/* packages
+```
+
+if you cloned it before: git pull origin main && bun install
+
+2. Link cloudgear into the app, from the app's directory
+```
+cd <path to tranquilo-app>
+bun run cloudgear:init              # links the TypeScript packages
+cloudgear --help                     # the CLI is the Go binary from the cloudgear releases
+```
+
+The `cloudgear:*` scripts in `package.json` run `bunx --no-install cloudgear`, so they MUST
+use this linked binary and never fetch a package of that name from the npm registry.
+They fail if the link is missing; repeat this step instead of removing `--no-install`.
+
+3. Configure your deployment and sign in to AWS (SSO)
+```
+cp .env.cloudgear.example .env.cloudgear      # git-ignored
+# set ENV_DOMAIN, ENV_ZONE (your DNS names), ENV_SSM_PATH, AWS_ACCOUNT_ID, AWS_PROFILE and AWS_REGION
+aws sso login --profile <your-sso-profile>
+```
+
+`setup.ts` builds `web.<ENV_DOMAIN>`, `api.<ENV_DOMAIN>` and `cdn.prod.<ENV_DOMAIN>` from these
+variables, so a clone deploys to its own domain and AWS account. Every `cloudgear:*` script
+loads `.env.cloudgear` and refuses to run when the profile is not the account in `AWS_ACCOUNT_ID`.
+`AWS_REGION` MUST be `us-east-1` while CloudFront and ACM certificates are in use.
+
+3b. Create the S3 bucket that holds the cloudgear state (once per account)
+```
+bun run cloudgear:state:bootstrap
+```
+
+It creates `cloudgear-state-<AWS_ACCOUNT_ID>` (override with `CLOUDGEAR_STATE_BUCKET`) with versioning,
+default encryption and Block Public Access, and every script then passes
+`CLOUDGEAR_STATE=s3://<bucket>/tranquilo-app/` to cloudgear. If you have a local `.cloudgear/state.json`,
+upload it once with `bun run cloudgear:state push`.
+
+4. Gandi token for the DNS records (not stored anywhere by cloudgear)
+```
+read -rs GANDI_TOKEN && export GANDI_TOKEN
+```
+
+5. Store the app's secrets in SSM under `ENV_SSM_PATH`
+```
+bun run cloudgear:env -- .env.prod
+bun --env-file=.env.cloudgear scripts/cloudgear.mts secrets list   # every declared name should be "ok"
+```
+
+the env file MUST be git-ignored; cloudgear refuses a tracked one
+
+6. Generate the config from `setup.ts`
+```
+bun run build                       # generate reads dist/index.html
+bun run cloudgear:generate -- --project tranquilo-app
+# The generated cloudgear.prototxt and cloudgear.env.json are not committed yet: the cloudgear Go analyzer
+# cannot read every handler in api/. Keep them local until it can.
+```
+
+7. Import what already exists (distributions, certificates, buckets).
+```
+cp .cloudgear/state.json .cloudgear/state.json.bak 2>/dev/null
+bun run cloudgear:import
+```
+
+skip it if `.cloudgear/state.json` already has them.
+
+8. Review: read-only, no AWS calls
+```
+bun run cloudgear:plan
+# expected: new Lambdas and schedules (+), a CloudFront distribution for api.<ENV_DOMAIN> (+), everything else no change
+bun --env-file=.env.cloudgear scripts/cloudgear.mts check-dns   # optional; apply runs it anyway
+```
+
+9. Dry run: apply WITHOUT --auto-approve prints the plan, runs the checks,
+```
+bun run cloudgear:apply -- --env prod
+```
+
+then asks "Do you want to apply?". Answer n to cancel.
+
+10. Apply for real, once the plan is what you expect
+```
+bun run cloudgear:apply -- --env prod --auto-approve
+```
+
+optional: `CG_DEBUG=true bun run cloudgear:apply -- --env prod --auto-approve` (logs every call)
+
+11. Check the result
+```
+bun run cloudgear:plan             # should now show no changes
+cat .cloudgear/endpoints.json      # deployed URLs
+curl -i "https://api.<ENV_DOMAIN>/sitemap.xml"   # 403: the router needs the site CDN origin secret
+curl -i "https://web.<ENV_DOMAIN>/sitemap.xml"   # the same route through the site CDN
+```
+
+check a POST route too: it goes through the site CDN to the API CDN, so the caller MUST send `x-amz-content-sha256` (the SHA-256 hex digest of the body). The frontend gets it from `$api.fetch` in `setup.ts`; the webhook routes are the exception (see the notes)
+
+**Notes:**
+
+* Routing: the API is served by a CloudFront distribution on `api.<ENV_DOMAIN>` that calls the Lambda function URLs directly, with one route per path (see `setup.ts`; a test keeps it equal to `aws/router.ts`). The site CDN on `web.<ENV_DOMAIN>` serves `dist/` and forwards `/api/*` and the page routes (`/v/*`, `/s/*`, `/og/*`, `/img/*`, `/sitemap.xml`, ...) to that API as a second CloudFront origin. The origin is an `attached` block that `cloudgear:generate` adds to the local `cloudgear.prototxt` (`scripts/attachedOrigins.mts`); cloudgear keeps it across later generates and replaces `${ENV_DOMAIN}` from the environment. API responses are not cached, and cookies, query strings and the body are forwarded.
+* `ORIGIN_SECRET` is a long random string. It MUST be the same in `.env.cloudgear` and in `.env.prod` (stored in SSM at step 5). The site CDN sends it to the API as `x-origin-secret`. `aws/router.ts` answers 403 to any request without it, so a direct call to the public `api.<ENV_DOMAIN>` cannot skip the site CDN's WAF, and `lib/client-ip.ts` takes the client from the second to last `x-forwarded-for` hop only when the secret matches. It ignores `cloudfront-viewer-address`, which would name the site CDN edge. Webhook URLs (Resend, Patreon) MUST point at `api.<ENV_DOMAIN>/api/webhooks/...`: senders cannot add `x-amz-content-sha256`, so those two routes run on their own function with an unsigned URL (`authenticated: "none"` in `setup.ts`, `aws/webhooks.ts`) and each handler MUST verify the provider signature. The deploy-time copy is recorded in the cloudgear state, so keep the state bucket private.
+* Store `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `IMG_CDN_BASE_URL` and `AUTH_SITE_ORIGIN` in SSM too; without them `/img` falls back to Vercel Blob and the auth origin falls back to the config value.
+* The API bundles `dist/index.html` when you run `generate`, and `cloudgear:site` keeps old hashed assets so those pages keep working until the next `generate` and `apply`. Prune `assets/` by hand after that.
+* Known gaps to check before cutover: Cloudgear's fixed 10 second Lambda timeout against the longest cron job (a retry could run a job again), the `vercel.json` security headers (CSP, nosniff, Referrer-Policy), which are not on the CDN, and HEAD on routes registered for GET only.
+* Auth: the functions accept only the API CDN's signed requests (`authenticated: "iam"`). The router refuses requests without the origin secret, and every handler still authenticates itself (session, webhook signature, cron bearer). Only the webhook function accepts unsigned calls. The cron Lambda is not behind the router and relies on its bearer.
+* Store `CANONICAL_ORIGIN`, `RESEND_FROM_EMAIL` and `OPS_ALERT_EMAIL` in SSM with the other values (step 5); they are bound to the functions.
+* Cutover: turn off the Vercel crons in `vercel.json` when the EventBridge schedules go live, or every job runs twice.
+
+* DNS: `apply` upserts a CNAME for `api.<ENV_DOMAIN>` that points at the CloudFront distribution; remove any other record type for that name first.
+* Step 7: it only reads from AWS and records state, and never changes cloud resources. If you already imported, import --all skips what is in state.
+* `apply` refuses on: a missing required secret or env variable (step 5), a DNS conflict, or a cloudgear.env.json that doesn’t match the config (re-run step 6). --skip-env-check and --skip-dns-check bypass those; use them only if you know why.
+* Step 10: if it stops partway, run the same command again, and it resumes.
+* State lives in S3 (step 3b); `.cloudgear/state.json` is only a git-ignored local cache of it. Never use cloudgear for this project without the `cloudgear:*` scripts, which set the state location.
+* Publishing the site: `bun run cloudgear:site` builds `dist/`, uploads it to `s3://web.<ENV_DOMAIN>` and invalidates the CDN.

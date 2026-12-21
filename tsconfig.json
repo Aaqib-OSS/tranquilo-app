@@ -20,10 +20,12 @@
     "src",
     "lib",
     "api",
+    "aws",
     "tests",
     "scripts",
     "vite.config.mts",
     "vite-plugins",
-    "prisma.config.ts"
+    "prisma.config.ts",
+    "setup.ts"
   ]
 }

@@ -2,10 +2,12 @@
 // ?signin=<token>; the page POSTs the token, so a mail scanner that
 // prefetches the link never spends it.
 
+import { callApi } from "../lib/callApi.ts";
+
 export type LinkOutcome = "sent" | "invalid" | "limited" | "failed";
 
 async function post(action: string, body: unknown = {}): Promise<Response> {
-  return fetch(`/api/auth?action=${action}`, {
+  return callApi(`/api/auth?action=${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

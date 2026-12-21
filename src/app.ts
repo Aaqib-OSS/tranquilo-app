@@ -45,6 +45,7 @@ import {
   t,
   tHtml,
 } from "./i18n/index";
+import { warmApi } from "./lib/callApi";
 import { filterUrl, parseFilterQuery } from "./logic/filterUrl";
 import { institutionOptions } from "./logic/institutions";
 import { hasMasterSize, printLinkEnabled } from "./logic/printOptions";
@@ -783,6 +784,7 @@ class TranquiloApp {
 
     wireAiDisclosureToggle();
 
+    warmApi();
     const analytics = new Analytics(INTERNAL_TRAFFIC_KEY);
     const PAGE_LOAD_ID = analytics.pageLoadId;
 

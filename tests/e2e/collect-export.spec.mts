@@ -100,9 +100,10 @@ test("Save: opening My Collection reports collection_view_open with the current 
 
   await page.locator("#collectionToggle").click();
 
-  const opens = posted.filter((p) => p.event_name === "collection_view_open");
-  expect(opens.length).toBe(1);
-  expect(opens[0].props.count).toBe(2);
+  const opens = () =>
+    posted.filter((p) => p.event_name === "collection_view_open");
+  await expect.poll(() => opens().length).toBe(1);
+  expect(opens()[0].props.count).toBe(2);
 });
 
 test("Export: downloads a CSV of the collection", async ({ page }) => {

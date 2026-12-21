@@ -8,6 +8,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -67,7 +68,29 @@ jobs:
             --jq '.commits[] | .messageHeadline + "\n" + .messageBody' \
             | bun scripts/ticket-refs.mts --label "commit messages" || status=1
           exit $status
-      - run: bun run typecheck
+      # Pinned cloudgear commit; bump deliberately.
+      - name: Fetch cloudgear
+        uses: ./.github/actions/cloudgear
+      # cloudgear sources need a non-DOM lib; check setup.ts separately.
+      - name: typecheck
+        run: |
+          cat > tsconfig.ci.json <<EOF
+          { "extends": "./tsconfig.json", "exclude": ["setup.ts"] }
+          EOF
+          cat > tsconfig.ci-setup.json <<EOF
+          {
+            "extends": "./tsconfig.json",
+            "compilerOptions": {
+              "lib": ["ES2022"],
+              "types": ["bun"],
+              "paths": { "@cloudgear/*": ["$RUNNER_TEMP/cloudgear/ts/packages/*"] }
+            },
+            "include": ["setup.ts"]
+          }
+          EOF
+          bun run generate-config
+          bunx tsc --noEmit -p tsconfig.ci.json
+          bunx tsc --noEmit -p tsconfig.ci-setup.json
       # `dist/` is gitignored -- this is the exact `vite build` Vercel's own
       # buildCommand runs at deploy time (see vercel.json). Running it here
       # is still worth doing: a broken src/ file that only fails at this
@@ -115,6 +138,8 @@ jobs:
         with:
           bun-version: "1.3.11"
       - run: bun install --frozen-lockfile
+      - name: Fetch cloudgear
+        uses: ./.github/actions/cloudgear
       - run: bunx playwright install --with-deps chromium
       - run: bun run build
       - run: bunx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}

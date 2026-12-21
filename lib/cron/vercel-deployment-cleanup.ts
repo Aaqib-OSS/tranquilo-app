@@ -91,7 +91,9 @@ async function listAllDeployments(
     url.searchParams.set("projectId", projectId);
     url.searchParams.set("limit", "100");
     if (until) url.searchParams.set("until", String(until));
-    const res = await fetchFn(url.toString(), { headers: authHeaders() });
+    const res: FetchResponse = await fetchFn(url.toString(), {
+      headers: authHeaders(),
+    });
     if (!res.ok) {
       throw new Error(
         `Vercel API error listing deployments: HTTP ${res.status}`,
@@ -145,7 +147,7 @@ async function deleteDeployment(
 ) {
   const url = withTeam(new URL(`${API_BASE}/v13/deployments/${id}`), teamId);
   url.searchParams.set("projectId", projectId);
-  const res = await fetchFn(url.toString(), {
+  const res: FetchResponse = await fetchFn(url.toString(), {
     method: "DELETE",
     headers: authHeaders(),
   });

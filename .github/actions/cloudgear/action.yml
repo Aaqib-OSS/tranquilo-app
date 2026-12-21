@@ -1,0 +1,20 @@
+name: Fetch cloudgear
+description: Clone the pinned cloudgear commit and link its packages into node_modules
+inputs:
+  sha:
+    description: Pinned cloudgear commit; bump deliberately
+    default: d7710d247b3b51d60f91d96f27670e1fe28a0fbc
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CLOUDGEAR_SHA: ${{ inputs.sha }}
+      run: |
+        git clone https://github.com/elaous/cloudgear "$RUNNER_TEMP/cloudgear"
+        git -C "$RUNNER_TEMP/cloudgear" checkout "$CLOUDGEAR_SHA"
+        (cd "$RUNNER_TEMP/cloudgear" && bun install --frozen-lockfile --ignore-scripts)
+        mkdir -p node_modules/@cloudgear
+        for pkg in "$RUNNER_TEMP"/cloudgear/ts/packages/*/; do
+          [ -f "${pkg}package.json" ] && ln -sfn "${pkg%/}" "node_modules/@cloudgear/$(basename "$pkg")"
+        done

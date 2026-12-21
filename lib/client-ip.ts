@@ -1,6 +1,7 @@
 // The one place a request's client IP is derived, for every rate limiter.
 // IPv6 clients are keyed by their /64 prefix.
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 
 type HeaderValue = string | string[] | undefined;
@@ -16,6 +17,19 @@ function runtime(): Runtime {
   if (process.env.VERCEL) return "vercel";
   if (process.env.AWS_LAMBDA_FUNCTION_NAME) return "aws";
   return "other";
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
+export function fromOurCdn(
+  headers: Record<string, HeaderValue> | undefined,
+): boolean {
+  const secret = process.env.ORIGIN_SECRET;
+  if (!secret) return false;
+  const sent = headerValue(headers?.["x-origin-secret"]);
+  return timingSafeEqual(digest(sent), digest(secret));
 }
 
 function headerValue(value: HeaderValue): string {
@@ -80,14 +94,15 @@ function normalize(raw: string, alwaysHasPort = false): string | null {
     .join(":")}::/64`;
 }
 
-function lastForwardedHop(forwarded: HeaderValue): string | null {
+function forwardedHop(forwarded: HeaderValue, fromEnd: number): string | null {
   const hops = (
     Array.isArray(forwarded) ? forwarded.join(",") : (forwarded ?? "")
   )
     .split(",")
     .map((hop) => hop.trim())
     .filter(Boolean);
-  return hops.length ? normalize(hops[hops.length - 1]) : null;
+  const hop = hops[hops.length - fromEnd] ?? hops[hops.length - 1];
+  return hop ? normalize(hop) : null;
 }
 
 export function clientIp(
@@ -96,13 +111,6 @@ export function clientIp(
   const headers = req?.headers;
   const where = runtime();
 
-  if (where === "aws") {
-    const viewer = normalize(
-      headerValue(headers?.["cloudfront-viewer-address"]),
-      true,
-    );
-    if (viewer) return viewer;
-  }
   if (where === "vercel") {
     for (const name of ["x-vercel-forwarded-for", "x-real-ip"]) {
       const value = headerValue(headers?.[name]);
@@ -111,7 +119,12 @@ export function clientIp(
     }
   }
 
-  const forwarded = lastForwardedHop(headers?.["x-forwarded-for"]);
+  // Site CDN adds a hop: client is second to last.
+  const behindSiteCdn = where === "aws" && fromOurCdn(headers);
+  const forwarded = forwardedHop(
+    headers?.["x-forwarded-for"],
+    behindSiteCdn ? 2 : 1,
+  );
   if (forwarded) return forwarded;
 
   const socketAddress = req?.socket?.remoteAddress;

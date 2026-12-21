@@ -84,10 +84,13 @@ interface GithubFileJson {
   content?: string;
 }
 
+interface VerifyResponse {
+  ok?: boolean;
+  json(): Promise<unknown>;
+}
+
 interface VerifyOptions {
-  request?: (
-    path: string,
-  ) => Promise<{ ok?: boolean; json(): Promise<unknown> }>;
+  request?: (path: string) => Promise<VerifyResponse>;
 }
 
 interface VerifyResult {
@@ -118,7 +121,9 @@ async function fetchAllRows(opts?: FetchAllRowsOptions) {
   const PoolCtor =
     options.PoolCtor ||
     (Pool as unknown as NonNullable<FetchAllRowsOptions["PoolCtor"]>);
-  const pool = new PoolCtor({ connectionString: process.env.DATABASE_URL });
+  const pool: PoolLike = new PoolCtor({
+    connectionString: process.env.DATABASE_URL,
+  });
   try {
     const client = await pool.connect();
     try {
@@ -299,7 +304,7 @@ async function verifyWrittenBackup(
   const request = options.request || githubRequest;
 
   async function getJson(path: string): Promise<GithubFileJson | null> {
-    const resp = await request(path);
+    const resp: VerifyResponse | undefined = await request(path);
     if (!resp?.ok) return null;
     return (await resp.json()) as GithubFileJson;
   }

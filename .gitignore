@@ -3,10 +3,12 @@ temp/
 Temp/
 .mcp.json
 .env
+*.env
 .env.local
 .env.*.local
 .vercel
 .env*
+!.env.cloudgear.example
 
 # Playwright
 /test-results/
@@ -61,3 +63,12 @@ Temp/
 
 # macOS Finder metadata -- per-directory, never project content.
 .DS_Store
+
+# cloudgear local state, backups, build output and imported IAM policies
+/.cloudgear/
+/policies/
+tsconfig.ci.json
+tsconfig.ci-setup.json
+
+# graphify rebuilds these
+graphify-out/cache/

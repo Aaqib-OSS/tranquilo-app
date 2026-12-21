@@ -9,6 +9,7 @@
 // me" form and pages/curator.html's waitlist, tagged with its own `source` so
 // Resend segments can tell the three apart.
 import { currentLocale, t, tHtml } from "../i18n/index";
+import { callApi } from "../lib/callApi.ts";
 import { fieldWrap, isValidEmail } from "../utils/formValidation";
 import { on } from "../utils/on";
 
@@ -58,7 +59,7 @@ function wireForm(form: HTMLFormElement): void {
     submitBtn.disabled = true;
     submitBtn.textContent = t("form.joining");
 
-    fetch("/api/subscribe", {
+    callApi("/api/subscribe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

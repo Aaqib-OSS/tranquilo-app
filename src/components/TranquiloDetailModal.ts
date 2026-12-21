@@ -27,6 +27,7 @@ import {
 } from "../app/citation";
 import { licenseLabel } from "../app/licenseLabels";
 import { currentLocale, facetLabel, type MessageKey, t } from "../i18n/index";
+import { callApi } from "../lib/callApi.ts";
 import { isNamedMaker } from "../logic/logic";
 import { PALETTE_BUCKET_SWATCH } from "../logic/paletteSwatches";
 import {
@@ -367,7 +368,7 @@ function wireReportMenu(
       // Fire-and-forget: the toast confirms immediately regardless of
       // outcome, so a report about a broken image never surfaces a second
       // failure on top of the first.
-      void fetch("/api/submit-collection", {
+      void callApi("/api/submit-collection", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

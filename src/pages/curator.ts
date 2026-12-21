@@ -4,6 +4,7 @@
 import { currentLocale, t } from "../i18n/index";
 import { fieldWrap, isValidEmail } from "../utils/formValidation";
 import "../analytics/cloudflareBeacon";
+import { callApi } from "../lib/callApi.ts";
 
 const form = document.getElementById("waitlistForm") as HTMLFormElement;
 const emailInput = document.getElementById("waitlistEmail") as HTMLInputElement;
@@ -26,7 +27,7 @@ form.addEventListener("submit", (e) => {
   submitBtn.disabled = true;
   submitBtn.textContent = t("form.joining");
 
-  fetch("/api/subscribe", {
+  callApi("/api/subscribe", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

@@ -177,7 +177,7 @@ async function putObject(
   });
 
   try {
-    const res = await (options.fetch || fetch)(
+    const res: S3FetchResponse = await (options.fetch || fetch)(
       `https://${host}${canonicalUri}`,
       {
         method: "PUT",
@@ -230,7 +230,7 @@ async function getObject(
   });
 
   try {
-    const res = await (options.fetch || fetch)(
+    const res: S3FetchResponse = await (options.fetch || fetch)(
       `https://${host}${canonicalUri}`,
       {
         method: "GET",
@@ -259,5 +259,5 @@ async function getObject(
   }
 }
 
-export type { S3Credentials };
+export type { PutResult, S3Credentials };
 export { amzDateNow, canonicalUriFor, getObject, putObject, signRequest };

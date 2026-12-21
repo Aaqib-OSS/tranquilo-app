@@ -6,6 +6,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Analytics } from "../src/app/Analytics";
 
+vi.mock("../src/lib/callApi", () => ({
+  callApi: (...args: Parameters<typeof fetch>) => fetch(...args),
+}));
+
 const KEY = "tranquilo:internalTraffic";
 
 let store: Record<string, string>;

@@ -551,7 +551,7 @@ describe("the S3-write-failure path", () => {
   it("still falls through to Blob when S3 is simply not configured", () => {
     // The s3PutFailed branch must not have swallowed the unconfigured case.
     expect(section.indexOf("if (s3PutFailed)")).toBeLessThan(
-      src.indexOf("written = await put(pathname"),
+      src.indexOf("written: PutBlobResult = await put(pathname"),
     );
   });
 });
