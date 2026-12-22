@@ -260,7 +260,6 @@ export const ptBR: Dictionary = {
     "Confira seu e-mail para o link de acesso. Ele funciona uma vez, por 15 minutos.",
   "account.signIn.limited":
     "Muitos e-mails de acesso agora. Tente novamente mais tarde.",
-  "account.signedIn.title": "Sua conta",
   "account.signedIn.as": "Conectado como {email}.",
   "account.signOut": "Sair",
   "account.toast.signedIn": "Você entrou",

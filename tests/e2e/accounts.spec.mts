@@ -148,7 +148,8 @@ test("Accounts: the emailed link signs in and moves browser saves over", async (
   await previewAccounts(page, [saved, "met:not-in-catalogue"]);
   await gotoFeed(page, `?signin=${GOOD_TOKEN}`);
 
-  await expect(page.locator("#accountToggle")).toHaveClass(/active/);
+  await expect(page.locator("#collectionToggle")).toBeHidden();
+  await expect(page.locator("#accountToggle")).not.toHaveClass(/active/);
   // The one-time token must not survive in the address bar or history.
   expect(page.url()).not.toContain("signin");
   expect(api.requests).toContainEqual({
@@ -163,7 +164,7 @@ test("Accounts: the emailed link signs in and moves browser saves over", async (
   await expect(page.locator("#collectionCount")).toHaveText("1");
 
   await page.locator("#accountToggle").click();
-  await expect(page.locator("#accountSignedInAs")).toContainText(
+  await expect(page.locator("#filterBannerAccount")).toContainText(
     "mel@example.org",
   );
 });
@@ -175,6 +176,7 @@ test("Accounts: a used or expired link says so and stays signed out", async ({
   await previewAccounts(page);
   await gotoFeed(page, "?signin=stale");
   await expect(page.locator("#toast")).toContainText("expired");
+  await expect(page.locator("#collectionToggle")).toBeVisible();
   await expect(page.locator("#accountToggle")).not.toHaveClass(/active/);
   expect(page.url()).not.toContain("signin");
 });
@@ -185,7 +187,7 @@ test("Accounts: saving while signed in goes to the account", async ({
   const api = await fakeAccountApi(page, { signedIn: true });
   await previewAccounts(page);
   await gotoFeed(page);
-  await expect(page.locator("#accountToggle")).toHaveClass(/active/);
+  await expect(page.locator("#collectionToggle")).toBeHidden();
 
   const key = await slideKey(page, 2);
   const btn = page.locator("#feed .slide").nth(2).locator(".btn-collect");
@@ -207,7 +209,7 @@ test("Accounts: a full board undoes the save and says why", async ({
   await fakeAccountApi(page, { signedIn: true, capacity: 0 });
   await previewAccounts(page);
   await gotoFeed(page);
-  await expect(page.locator("#accountToggle")).toHaveClass(/active/);
+  await expect(page.locator("#collectionToggle")).toBeHidden();
 
   await scrollToSlide(page, 2);
   const btn = page.locator("#feed .slide").nth(2).locator(".btn-collect");
@@ -226,10 +228,53 @@ test("Accounts: signing out returns to the browser's own saves", async ({
   await expect(page.locator("#collectionCount")).toHaveText("1");
 
   await page.locator("#accountToggle").click();
-  await page.locator("#accountSignOutBtn").click();
+  await page.locator("#filterBannerSignOut").click();
+  await expect(page.locator("#filterBanner")).toBeHidden();
   await expect(page.locator("#accountToggle")).not.toHaveClass(/active/);
+  await expect(page.locator("#collectionToggle")).toBeVisible();
   await expect(page.locator("#collectionCount")).toHaveText("");
-  expect(api.requests.map((r) => r.action)).toContain("auth:logout");
+  await expect
+    .poll(() => api.requests.map((r) => r.action))
+    .toContain("auth:logout");
+
+  await page.locator("#accountToggle").click();
+  await expect(page.locator("#accountDialog")).toHaveClass(/open/);
+});
+
+test("Accounts: signed in, the person icon opens your saves", async ({
+  page,
+}) => {
+  const saved = `${FIXTURE[0].source}:${FIXTURE[0].id}`;
+  await fakeAccountApi(page, { signedIn: true, board: [saved] });
+  await previewAccounts(page);
+  await gotoFeed(page);
+  await expect(page.locator("#collectionToggle")).toBeHidden();
+  await expect(page.locator("#accountToggle")).not.toHaveClass(/active/);
+
+  await page.locator("#accountToggle").click();
+  await expect(page.locator("#accountDialog.open")).toHaveCount(0);
+  await expect(page.locator("#filterBanner")).toBeVisible();
+  await expect(page.locator("#accountToggle")).toHaveClass(/active/);
+  await expect(page.locator("#filterBannerAccount")).toContainText(
+    "mel@example.org",
+  );
+  await expect(page.locator("#filterBannerSignOut")).toBeVisible();
+
+  await page.locator("#filterBannerClear").click();
+  await expect(page.locator("#filterBanner")).toBeHidden();
+  await expect(page.locator("#accountToggle")).not.toHaveClass(/active/);
+});
+
+test("Accounts: signed out, the collection view has no account strip", async ({
+  page,
+}) => {
+  await fakeAccountApi(page);
+  await previewAccounts(page);
+  await gotoFeed(page);
+  await page.locator("#collectionToggle").click();
+  await expect(page.locator("#filterBanner")).toBeVisible();
+  await expect(page.locator("#filterBannerAccount")).toBeHidden();
+  await expect(page.locator("#accountToggle")).not.toHaveClass(/active/);
 });
 
 test("Accounts: an invite link shows the account button and remembers it", async ({
@@ -247,6 +292,6 @@ test("Accounts: a sign-in link works in a browser that never saw an invite", asy
 }) => {
   await fakeAccountApi(page);
   await gotoFeed(page, `?signin=${GOOD_TOKEN}`);
-  await expect(page.locator("#accountToggle")).toHaveClass(/active/);
+  await expect(page.locator("#collectionToggle")).toBeHidden();
   expect(page.url()).not.toContain("signin");
 });

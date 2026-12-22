@@ -1300,6 +1300,15 @@ body{ display:flow-root; }
   align-items:center;
   justify-content:center;
 }
+.filter-banner-account{
+  align-items:center;
+  gap:10px;
+  color:rgba(242,239,230,0.7);
+}
+@media (max-width: 600px){
+  .filter-banner{ flex-wrap:wrap; row-gap:6px; }
+  .filter-banner-account{ flex-basis:100%; justify-content:center; }
+}
 #filterBannerClear:hover{ background:rgba(255,255,255,0.12); }
 
 /* Inline, always rendered when a profile resolves -- no toggle. A sibling

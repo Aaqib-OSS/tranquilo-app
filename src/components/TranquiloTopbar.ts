@@ -82,6 +82,10 @@ const topbarMarkup = () => `
     <button id="filterBannerClear" type="button" aria-label="${h(t("topbar.filter.clear"))}">&times;</button>
   </span>
   <button id="filterBannerExport" type="button" style="display:none;">${h(t("topbar.filter.export"))}</button>
+  <span class="filter-banner-account" id="filterBannerAccount" style="display:none;">
+    <span id="filterBannerAccountEmail"></span>
+    <button id="filterBannerSignOut" type="button">${h(t("account.signOut"))}</button>
+  </span>
 </div>
 <div class="filter-banner-card" id="filterBannerCard" style="display:none;"></div>
 `;
@@ -132,11 +136,14 @@ export class TranquiloTopbar extends HTMLElement {
   private filterBannerEl!: HTMLElement;
   private filterBannerLabelEl!: HTMLElement;
   private filterBannerExportEl!: HTMLButtonElement;
+  private filterBannerAccountEl!: HTMLElement;
+  private filterBannerAccountEmailEl!: HTMLElement;
   private filterBannerCardEl!: HTMLElement;
   private musicToggleEl!: HTMLButtonElement;
   private searchToggleEl!: HTMLButtonElement;
   private collectionToggleEl!: HTMLButtonElement;
   private collectionCountEl!: HTMLElement;
+  private accountToggleEl: HTMLButtonElement | null = null;
 
   // The chips row's overflow ("More") menu. .chips is overflow-x:auto
   // with the scrollbar suppressed, unreachable with a mouse, so past
@@ -187,6 +194,16 @@ export class TranquiloTopbar extends HTMLElement {
       "#filterBannerExport",
     );
     this.filterBannerCardEl = this.requireEl<HTMLElement>("#filterBannerCard");
+    this.filterBannerAccountEl = this.requireEl<HTMLElement>(
+      "#filterBannerAccount",
+    );
+    this.filterBannerAccountEmailEl = this.requireEl<HTMLElement>(
+      "#filterBannerAccountEmail",
+    );
+    const filterBannerSignOutEl = this.requireEl<HTMLButtonElement>(
+      "#filterBannerSignOut",
+    );
+    this.accountToggleEl = this.querySelector("#accountToggle");
     this.musicToggleEl = this.requireEl<HTMLButtonElement>("#musicToggle");
     this.searchToggleEl = this.requireEl<HTMLButtonElement>("#searchToggle");
     this.collectionToggleEl =
@@ -204,6 +221,7 @@ export class TranquiloTopbar extends HTMLElement {
     on(this.collectionToggleEl, () => this.app?.onCollectionToggle());
     on(filterBannerClearEl, () => this.app?.onFilterBannerClear());
     on(this.filterBannerExportEl, () => this.app?.onFilterBannerExport());
+    on(filterBannerSignOutEl, () => this.app?.onAccountSignOut());
     on(shareBannerCloseEl, () => {
       this.hideShareBanner();
       this.app?.onShareBannerDismiss();
@@ -698,6 +716,7 @@ export class TranquiloTopbar extends HTMLElement {
   hideFilterBanner(): void {
     this.filterBannerEl.style.display = "none";
     this.filterBannerExportEl.style.display = "none";
+    this.filterBannerAccountEl.style.display = "none";
     this.setArtistProfile(null);
     this.setChipsHidden(false);
   }
@@ -817,6 +836,26 @@ export class TranquiloTopbar extends HTMLElement {
 
   setCollectionActive(on: boolean): void {
     this.collectionToggleEl.classList.toggle("active", on);
+  }
+
+  // Signed in, the person icon is the way into the collection, so the
+  // bookmark steps aside and the person icon lights while the view is open.
+  setSignedIn(on: boolean): void {
+    this.collectionToggleEl.style.display = on ? "none" : "";
+  }
+
+  setAccountActive(on: boolean): void {
+    this.accountToggleEl?.classList.toggle("active", on);
+  }
+
+  // The signed-in address and sign-out, shown in the collection view's
+  // banner; null hides them.
+  setFilterBannerAccount(email: string | null): void {
+    this.filterBannerAccountEmailEl.textContent = email
+      ? t("account.signedIn.as", { email })
+      : "";
+    this.filterBannerAccountEl.style.display = email ? "inline-flex" : "none";
+    this.updateFilterBannerHeight();
   }
 
   // The bookmark button carries three states, since it's the only way

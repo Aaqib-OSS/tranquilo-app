@@ -303,7 +303,6 @@ export const en = {
     "Check your email for a sign-in link. It works once, for 15 minutes.",
   "account.signIn.limited":
     "Too many sign-in emails just now. Please try again later.",
-  "account.signedIn.title": "Your account",
   "account.signedIn.as": "Signed in as {email}.",
   "account.signOut": "Sign out",
   "account.toast.signedIn": "You're signed in",

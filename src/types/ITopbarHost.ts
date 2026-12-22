@@ -13,6 +13,7 @@ export interface ITopbarHost {
   onCollectionToggle(): void;
   onFilterBannerClear(): void;
   onFilterBannerExport(): void;
+  onAccountSignOut(): void;
   onShareBannerDismiss(): void;
   onShareBannerCtaClick(cta: "newsletter" | "get_involved"): void;
 }
