@@ -99,6 +99,10 @@ jobs:
       # confusingly instead.
       - run: bun run build
       - run: bun run test:coverage
+      - name: build with the cloudgear strategy
+        env:
+          PROVISIONING_STRATEGY: cloudgear
+        run: bun run build
       # The badge used to be auto-committed back to main from here, but
       # branch protection now requires every change to land through a pull
       # request with verified signatures -- a plain `git push` from CI can

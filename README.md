@@ -142,6 +142,15 @@ Found a security issue? Please see [SECURITY.md](SECURITY.md) rather than openin
 
 ## Provisioning infrastructure
 
+`PROVISIONING_STRATEGY` selects where the API runs. It is read at build time.
+
+| Value | Behaviour |
+| --- | --- |
+| `manual` (default, also when unset) | The API is the Vercel functions under `api/`. The frontend calls them with a plain `fetch`, and the Vite build MUST NOT need the `@cloudgear/*` packages (only the typecheck does). |
+| `cloudgear` | The API runs on AWS behind the CloudFront router that `setup.ts` declares. The frontend calls it through the cloudgear client, so the build needs the `@cloudgear/*` packages. |
+
+Any other value fails the build. Set it in the Vercel project's environment variables when switching.
+
 0. Prerequisites: Bun 1.x, AWS CLI v2, jq
 ```
 bun --version && aws --version && jq --version

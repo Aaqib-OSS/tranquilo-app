@@ -19,11 +19,23 @@ const translatedPageInputs = Object.fromEntries(
   ),
 );
 
+const PROVISIONING_STRATEGIES = ["manual", "cloudgear"];
+const provisioningStrategy = process.env.PROVISIONING_STRATEGY;
+if (
+  provisioningStrategy &&
+  !PROVISIONING_STRATEGIES.includes(provisioningStrategy)
+) {
+  throw new Error(
+    `PROVISIONING_STRATEGY must be one of ${PROVISIONING_STRATEGIES.join(", ")}, got "${provisioningStrategy}"`,
+  );
+}
+
 // Multi-page build: index.html + every static page under pages/. No
 // framework plugins -- Vite here is a dev server + a `vite build` step, not
 // an app framework.
 export default defineConfig({
   root: ".",
+  envPrefix: ["VITE_", "PROVISIONING_"],
   // Without this, Vite defaults to appType: "spa", whose dev/preview server
   // rewrites ANY unmatched GET request -- fetch() sends Accept: */* by
   // default, which qualifies -- to /index.html with a 200. That silently

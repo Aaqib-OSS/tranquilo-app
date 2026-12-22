@@ -1,11 +1,13 @@
-import { $api } from "../../setup.ts";
-
-type Api = Awaited<ReturnType<typeof $api>>;
+type Api = Awaited<ReturnType<typeof import("../../setup.ts")["$api"]>>;
 
 let api: Promise<Api> | undefined;
 
+const startCloudgear = async (): Promise<Api> =>
+  (await import("../../setup.ts")).$api();
+
 export function warmApi(): void {
-  api ??= $api();
+  if (import.meta.env.PROVISIONING_STRATEGY !== "cloudgear") return;
+  api ??= startCloudgear();
   const started = api;
   started.catch(() => {
     if (api === started) api = undefined;
@@ -16,7 +18,10 @@ export async function callApi(
   pathWithQuery: string,
   init?: RequestInit,
 ): Promise<Response> {
-  api ??= $api();
+  if (import.meta.env.PROVISIONING_STRATEGY !== "cloudgear") {
+    return fetch(pathWithQuery, init);
+  }
+  api ??= startCloudgear();
   const pending = api;
   let client: Api;
   try {
