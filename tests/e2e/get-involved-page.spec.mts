@@ -37,11 +37,13 @@ test.describe("Get involved page", () => {
     await expect(link).toHaveAttribute("data-donations", "");
   });
 
-  test("lists all three volunteer roles", async ({ page }) => {
-    await expect(page.locator(".role-item")).toHaveCount(3);
+  test("lists every volunteer role", async ({ page }) => {
+    await expect(page.locator(".role-item")).toHaveCount(5);
     const titles = await page.locator(".role-item .mkt-h2").allInnerTexts();
     expect(titles).toEqual([
       "Art Storyteller — Content Curation",
+      "Translation Reviewer — Brazilian Portuguese",
+      "Translation Reviewer — Latin American Spanish",
       "UX Researcher — Art Use Cases",
       "Grant Advisor",
     ]);
