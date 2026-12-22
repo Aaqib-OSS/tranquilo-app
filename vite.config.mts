@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import { TRANSLATED_PAGES } from "./src/i18n/pages.ts";
 import baseTemplate from "./vite-plugins/base-template.mts";
 import bootPreload from "./vite-plugins/boot-preload.mts";
+import cloudgearApi from "./vite-plugins/cloudgear-api.mts";
 import communityPartial from "./vite-plugins/community-partial.mts";
 import headPartial from "./vite-plugins/head-partial.mts";
 import imgCdnPreconnect from "./vite-plugins/img-cdn-preconnect.mts";
@@ -20,11 +21,9 @@ const translatedPageInputs = Object.fromEntries(
 );
 
 const PROVISIONING_STRATEGIES = ["manual", "cloudgear"];
-const provisioningStrategy = process.env.PROVISIONING_STRATEGY;
-if (
-  provisioningStrategy &&
-  !PROVISIONING_STRATEGIES.includes(provisioningStrategy)
-) {
+const provisioningStrategy = process.env.PROVISIONING_STRATEGY || "manual";
+process.env.PROVISIONING_STRATEGY = provisioningStrategy;
+if (!PROVISIONING_STRATEGIES.includes(provisioningStrategy)) {
   throw new Error(
     `PROVISIONING_STRATEGY must be one of ${PROVISIONING_STRATEGIES.join(", ")}, got "${provisioningStrategy}"`,
   );
@@ -49,6 +48,7 @@ export default defineConfig({
   appType: "mpa",
   plugins: [
     baseTemplate(import.meta.dirname),
+    cloudgearApi(import.meta.dirname, provisioningStrategy),
     headPartial(import.meta.dirname),
     imgCdnPreconnect(),
     bootPreload(import.meta.dirname),

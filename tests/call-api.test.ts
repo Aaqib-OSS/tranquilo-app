@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const seen: { url: string; init?: RequestInit }[] = [];
 const state = { failures: 0, calls: 0 };
 
-vi.mock("../setup.ts", () => ({
+vi.mock("virtual:cloudgear-api", () => ({
   $api: async () => {
     state.calls += 1;
     if (state.failures > 0) {

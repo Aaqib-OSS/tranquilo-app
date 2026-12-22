@@ -1,9 +1,12 @@
-type Api = Awaited<ReturnType<typeof import("../../setup.ts")["$api"]>>;
+import type { CloudgearApi as Api } from "virtual:cloudgear-api";
 
 let api: Promise<Api> | undefined;
 
-const startCloudgear = async (): Promise<Api> =>
-  (await import("../../setup.ts")).$api();
+const startCloudgear = async (): Promise<Api> => {
+  const { $api } = await import("virtual:cloudgear-api");
+  if (!$api) throw new Error("this build has no cloudgear API");
+  return $api();
+};
 
 export function warmApi(): void {
   if (import.meta.env.PROVISIONING_STRATEGY !== "cloudgear") return;
