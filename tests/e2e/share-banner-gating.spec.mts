@@ -59,10 +59,40 @@ test("?resetShareBanner=1 re-arms it on a fresh deep-link load", async ({
   await expect(page.locator("#shareBanner")).toBeVisible();
 });
 
-test("Get newsletter opens the newsletter modal", async ({ page }) => {
+test("the Patreon link opens Patreon in a new tab and replaces the newsletter button", async ({
+  page,
+}) => {
   await gotoArtwork(page, ITEM.source || "met", ITEM.id);
-  await page.locator("#shareBannerNewsletter").click();
-  await expect(page.locator("#newsletterDialog")).toHaveClass(/open/);
+  const link = page.locator("#shareBannerPatreon");
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute(
+    "href",
+    /^https:\/\/(www\.)?patreon\.com\//,
+  );
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener");
+  await expect(link).toHaveAttribute("data-donations", "");
+  await expect(link).toHaveText("Follow for free on Patreon");
+  await expect(page.locator("#shareBanner")).toContainText(
+    "Tranquilo is a calm, ad-free museum of public-domain art.",
+  );
+  await expect(page.locator("#shareBanner [data-open-newsletter]")).toHaveCount(
+    0,
+  );
+});
+
+test("the banner is in pt-BR", async ({ page }) => {
+  await stubBackend(page);
+  await page.goto(
+    `/v/${encodeURIComponent(`${ITEM.source || "met"}-${ITEM.id}`)}?lang=pt-BR`,
+  );
+  await page.waitForFunction(() => (window.__tranquiloFeedRenders || 0) > 0);
+  await expect(page.locator("#shareBanner")).toContainText(
+    "Tranquilo é um museu digital calmo e sem anúncios, com arte em domínio público.",
+  );
+  await expect(page.locator("#shareBannerPatreon")).toHaveText(
+    "Siga gratuitamente no Patreon",
+  );
 });
 
 test("Get involved points at the get-involved page", async ({ page }) => {

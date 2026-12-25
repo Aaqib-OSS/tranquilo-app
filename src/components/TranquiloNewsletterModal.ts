@@ -1,4 +1,4 @@
-// The homepage's "Connect" card opens this to subscribe to the newsletter.
+// The homepage's "Connect" card opens this when no Patreon URL is set.
 // Modeled directly on TranquiloSupportStrip.ts's dialog: a document-level
 // singleton appended to <body> lazily on first open, not a custom element
 // nested inside the intro slide -- the intro slide is a recycled feed

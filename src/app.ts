@@ -769,7 +769,7 @@ class TranquiloApp {
       onShareBannerDismiss: () => {
         trackEvent("share_banner_dismiss", { source: shareBannerSource });
       },
-      onShareBannerCtaClick: (cta: "newsletter" | "get_involved") => {
+      onShareBannerCtaClick: (cta: "patreon" | "get_involved") => {
         trackEvent("share_banner_cta_click", {
           cta,
           source: shareBannerSource,

@@ -1,11 +1,14 @@
 import tranquiloIconLightUrl from "../../assets/tranquilo-icon-light.svg";
+import { patreonUrl } from "../components/patreonLink";
+import { TRANQUILO_CONFIG } from "../data/config.generated";
 import { pagePath, t, tn } from "../i18n/index";
 import { institutionOptions } from "../logic/institutions";
 import { roundedWorkCount } from "../logic/logic";
 import { escapeHtml } from "./slideBuilder";
 
-// One of the three homepage action cards. `action` is either a plain link
-// (Mission, Support) or a button that opens the newsletter modal (Connect).
+// One of the three homepage action cards. `action` is a plain link (Mission,
+// Support, and Connect when Patreon is set) or a button that opens the
+// newsletter modal (Connect without Patreon).
 // The icon sits in its own row with the title (.action-card-title-row) so
 // it can lay out as a small inline mark beside the title on a phone, and
 // the button lives outside .action-card-body so it can stack under the
@@ -43,6 +46,19 @@ function actionCard({
 // and must never be parsed as markup.
 const h = (s: string) => escapeHtml(s);
 
+function connectCard(): string {
+  const url = patreonUrl(TRANQUILO_CONFIG.patreon.url);
+  return actionCard({
+    icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 6-10 7L2 6"></path></svg>`,
+    title: h(t("intro.connect.title")),
+    body: h(t("intro.connect.body")),
+    action: url
+      ? `<a class="action-card-btn" href="${h(url)}" target="_blank" rel="noopener">${h(t("intro.connect.patreon"))}</a>`
+      : `<button type="button" class="action-card-btn" data-open-newsletter>${h(t("intro.connect.cta"))}</button>`,
+    attrs: url ? " data-donations" : "",
+  });
+}
+
 // The feed's two static, catalogue-independent slides -- the intro trailer
 // and the "nothing collected yet" placeholder for My Collection. Neither
 // reads or builds an Item, so they live in their own module rather than
@@ -75,12 +91,7 @@ export function buildIntroSlide(facets: {
       body: h(t("intro.mission.body")),
       action: `<a class="action-card-btn" href="${pagePath("get-involved.html")}">${h(t("intro.mission.cta"))}</a>`,
     }) +
-    actionCard({
-      icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 6-10 7L2 6"></path></svg>`,
-      title: h(t("intro.connect.title")),
-      body: h(t("intro.connect.body")),
-      action: `<button type="button" class="action-card-btn" data-open-newsletter>${h(t("intro.connect.cta"))}</button>`,
-    }) +
+    connectCard() +
     // Marked data-donations on the whole card, not just the link, so the
     // donations kill switch (tests/donations-flag.test.ts) hides the icon
     // and copy along with the button rather than leaving a headless card.

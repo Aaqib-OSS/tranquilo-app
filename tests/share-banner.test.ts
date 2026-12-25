@@ -65,10 +65,23 @@ describe("share banner analytics", () => {
 });
 
 describe("share banner CTAs", () => {
-  it("the newsletter button opens the existing newsletter modal", () => {
+  it("links to Patreon in a new tab, gated by the donations switch", () => {
+    const link = topbarSource.match(/<a id="shareBannerPatreon"[^>]*>/)?.[0];
+    expect(link).toBeDefined();
+    expect(link).toMatch(/target="_blank"/);
+    expect(link).toMatch(/rel="noopener"/);
+    expect(link).toMatch(/data-donations/);
     expect(topbarSource).toMatch(
-      /id="shareBannerNewsletter"[^>]*data-open-newsletter/,
+      /patreonUrl\(TRANQUILO_CONFIG\.patreon\.url\)/,
     );
+  });
+
+  it("no longer offers the newsletter", () => {
+    expect(topbarSource).not.toMatch(/shareBannerNewsletter/);
+  });
+
+  it("reports Patreon clicks as their own CTA", () => {
+    expect(topbarSource).toMatch(/onShareBannerCtaClick\("patreon"\)/);
   });
 
   it("the get-involved link points at the existing page", () => {

@@ -1065,3 +1065,18 @@ export function serveWideImage(
 ) {
   page.__wideImages = predicate;
 }
+
+// Nothing on the page opens the newsletter dialog while Patreon is linked,
+// so tests add their own [data-open-newsletter] trigger and click it.
+export async function openNewsletterDialog(page: Page) {
+  await page.evaluate(() => {
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.id = "testNewsletterTrigger";
+    trigger.setAttribute("data-open-newsletter", "");
+    trigger.textContent = "newsletter";
+    document.body.append(trigger);
+  });
+  await page.locator("#testNewsletterTrigger").click();
+  await expect(page.locator("#newsletterDialog")).toHaveClass(/open/);
+}

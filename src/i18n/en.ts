@@ -35,6 +35,7 @@ export const en = {
   "intro.connect.title": "Connect",
   "intro.connect.body": "Monthly curated art.",
   "intro.connect.cta": "Subscribe",
+  "intro.connect.patreon": "Follow for free",
   "intro.support.title": "Support",
   "intro.support.body": "Sustained by community.",
   "intro.support.cta": "Give",
@@ -313,8 +314,9 @@ export const en = {
   "account.toast.saveFailed": "Couldn't update your saves — please try again",
 
   // <tranquilo-topbar>
-  "topbar.shareBanner.text": "Tranquilo is open source and volunteer-run.",
-  "topbar.shareBanner.newsletter": "Get newsletter",
+  "topbar.shareBanner.text":
+    "Tranquilo is a calm, ad-free museum of public-domain art.",
+  "topbar.shareBanner.patreon": "Follow for free on Patreon",
   "topbar.shareBanner.involved": "Get involved",
   "topbar.shareBanner.dismiss": "Dismiss",
   "topbar.home": "Tranquilo, back to the top",

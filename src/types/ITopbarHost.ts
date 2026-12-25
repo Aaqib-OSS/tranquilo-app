@@ -15,5 +15,5 @@ export interface ITopbarHost {
   onFilterBannerExport(): void;
   onAccountSignOut(): void;
   onShareBannerDismiss(): void;
-  onShareBannerCtaClick(cta: "newsletter" | "get_involved"): void;
+  onShareBannerCtaClick(cta: "patreon" | "get_involved"): void;
 }
