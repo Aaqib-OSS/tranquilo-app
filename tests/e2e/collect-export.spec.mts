@@ -4,7 +4,7 @@
 
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { gotoFeed, scrollToSlide } from "./harness.mts";
+import { gotoFeed, scrollToSlide, waitForSlideUrl } from "./harness.mts";
 
 async function collectSlide(page: Page, index: number) {
   await scrollToSlide(page, index);
@@ -47,6 +47,8 @@ test("Save: collecting marks the item and survives a reload", async ({
   );
   expect(stored).toBeGreaterThan(0);
 
+  // The reload target is the URL, which lags the scroll.
+  await waitForSlideUrl(page, slug || "");
   await page.reload();
   await page.waitForFunction(
     () => document.querySelectorAll("#feed .slide").length > 1,

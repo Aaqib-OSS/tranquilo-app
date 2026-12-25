@@ -8,7 +8,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { gotoFeed, ITEMS, scrollToSlide, stubBackend } from "./harness.mts";
+import {
+  gotoFeed,
+  ITEMS,
+  scrollToSlide,
+  stubBackend,
+  waitForSlideUrl,
+} from "./harness.mts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -41,34 +47,7 @@ test("the URL follows the slide you are looking at", async ({ page }) => {
     .locator("#feed .slide")
     .nth(4)
     .getAttribute("data-slug");
-  // Compared against the encoded form: Commons slugs carry colons and
-  // spaces, which the address bar shows percent-encoded -- and, same as
-  // encodeSlugId()'s own copies in app.ts/TranquiloFeed.ts, Commons'
-  // "File:" prefix is stripped and Europeana's leading "/N/" is
-  // normalized to "N-" before that (SlugCodec.decodeId() reverses both
-  // on read), or a random landing on either source fails this assertion.
-  const cut = (slug || "").indexOf("-");
-  const source = cut === -1 ? "" : (slug || "").slice(0, cut);
-  let idPart = cut === -1 ? slug || "" : (slug || "").slice(cut + 1);
-  if (source === "commons" && idPart.slice(0, 5) === "File:") {
-    idPart = idPart.slice(5);
-  } else if (source === "europeana") {
-    const m = /^\/([0-9]+)\/(.+)$/.exec(idPart);
-    if (m) idPart = `${m[1]}-${m[2]}`;
-  }
-  // Only the characters encodeSlugId() escapes: a comma or other sub-delim
-  // stays literal in the path, so encodeURIComponent() would fail this on
-  // any id that happens to contain one.
-  const encoded = `/v/${source}-${idPart.replace(/[%/#?\s]/g, encodeURIComponent)}`;
-  // The URL only reflects the active slide after syncUrlToActiveSlide()'s
-  // own debounce (TranquiloFeed.ts's URL_SYNC_DEBOUNCE_MS) fires, which
-  // resets on every scroll-driven recycle-window frame -- under CI's
-  // contended parallel shards the whole event loop can stall well past
-  // the default 5s assertion timeout before that settles.
-  await expect(page).toHaveURL(
-    new RegExp(`${encoded.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
-    { timeout: 15000 },
-  );
+  await waitForSlideUrl(page, slug || "");
 });
 
 test("scrolling back to the top restores the bare URL", async ({ page }) => {
