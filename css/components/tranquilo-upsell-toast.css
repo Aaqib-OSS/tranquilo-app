@@ -16,12 +16,15 @@
   border-radius:14px;
   padding:18px 44px 18px 20px;
   opacity:0;
+  visibility:hidden;
   pointer-events:none;
-  transition:opacity 0.3s ease, transform 0.3s ease;
+  transition:opacity 0.3s ease, transform 0.3s ease, visibility 0s 0.3s;
 }
 .upsell-toast.show{
   opacity:1;
+  visibility:visible;
   pointer-events:auto;
+  transition-delay:0s;
   transform:translateX(-50%) translateY(0);
 }
 .upsell-toast p{

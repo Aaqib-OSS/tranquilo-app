@@ -2356,10 +2356,11 @@ body{ display:flow-root; }
   justify-content:center;
   padding:20px;
   opacity:0;
+  visibility:hidden;
   pointer-events:none;
-  transition:opacity 0.2s ease;
+  transition:opacity 0.2s ease, visibility 0s 0.2s;
 }
-.support-dialog.open{ opacity:1; pointer-events:auto; }
+.support-dialog.open{ opacity:1; visibility:visible; pointer-events:auto; transition-delay:0s; }
 .support-dialog-inner{
   position:relative;
   background:var(--surface);
