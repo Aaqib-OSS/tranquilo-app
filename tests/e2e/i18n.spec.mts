@@ -5,7 +5,13 @@
 // either way. (That a draft locale is never picked automatically is pinned
 // on fixtures in tests/i18n.test.ts.)
 import { expect, type Page, test } from "@playwright/test";
-import { gotoArtwork, gotoFeed, ITEMS, stubBackend } from "./harness.mts";
+import {
+  gotoArtwork,
+  gotoFeed,
+  ITEMS,
+  openNewsletterDialog,
+  stubBackend,
+} from "./harness.mts";
 
 test("an English browser gets lang=en and real toast copy", async ({
   page,
@@ -147,9 +153,8 @@ test.describe("a ?lang=pt-BR link", () => {
       Object.assign(posted, JSON.parse(route.request().postData() || "{}"));
       await route.fulfill({ status: 204 });
     });
-    await page.locator("#feed [data-open-newsletter]").click();
+    await openNewsletterDialog(page);
     const dialog = page.locator("#newsletterDialog");
-    await expect(dialog).toHaveClass(/open/);
     await expect(dialog.locator("#newsletterDialogTitle")).toHaveText(
       "Um momento de arte por mês",
     );

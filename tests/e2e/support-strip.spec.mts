@@ -7,7 +7,12 @@
 
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { gotoFeed, scrollToSlide, stubBackend } from "./harness.mts";
+import {
+  gotoFeed,
+  openNewsletterDialog,
+  scrollToSlide,
+  stubBackend,
+} from "./harness.mts";
 
 const strip = (page: Page) => page.locator("[data-support-strip]").first();
 const dialog = (page: Page) => page.locator("#supportDialog");
@@ -275,15 +280,26 @@ test.describe("on the homepage", () => {
     }
   });
 
-  test("Connect opens the newsletter modal, not the donate chooser", async ({
+  test("Connect links to Patreon in a new tab, gated by the donations switch", async ({
     page,
   }) => {
     await gotoFeed(page);
-    await page.locator("#feed [data-open-newsletter]").click();
-    await expect(page.locator("#newsletterDialog")).toHaveClass(/open/);
+    const connect = page.locator("#feed .slide.intro .action-card", {
+      hasText: "Connect",
+    });
+    await expect(connect).toHaveAttribute("data-donations", "");
+    await expect(connect).toContainText("Monthly curated art.");
+    const link = connect.locator("a.action-card-btn");
+    await expect(link).toHaveText("Follow for free");
+    await expect(link).toHaveAttribute(
+      "href",
+      /^https:\/\/(www\.)?patreon\.com\//,
+    );
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener");
+    await expect(page.locator("#feed [data-open-newsletter]")).toHaveCount(0);
     // The donate dialog is created lazily on first [data-support-open]
-    // click; with no such trigger left on the homepage, it never exists at
-    // all here (unlike on pages/support.html, where it still does).
+    // click; with no such trigger on the homepage, it never exists here.
     await expect(dialog(page)).toHaveCount(0);
   });
 
@@ -311,7 +327,7 @@ test.describe("the homepage newsletter modal", () => {
         body: JSON.stringify({ ok: true }),
       });
     });
-    await page.locator("#feed [data-open-newsletter]").click();
+    await openNewsletterDialog(page);
     await page.fill("#newsletterEmail", "reader@example.com");
     await page.click("#newsletterSubmitBtn");
     await expect(page.locator("#newsletterSuccess")).toBeVisible();
@@ -324,8 +340,7 @@ test.describe("the homepage newsletter modal", () => {
 
   test("closes on Escape and returns focus", async ({ page }) => {
     await gotoFeed(page);
-    await page.locator("#feed [data-open-newsletter]").click();
-    await expect(page.locator("#newsletterDialog")).toHaveClass(/open/);
+    await openNewsletterDialog(page);
     await page.keyboard.press("Escape");
     await expect(page.locator("#newsletterDialog")).not.toHaveClass(/open/);
     const focused = await page.evaluate(() =>

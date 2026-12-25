@@ -13,13 +13,20 @@ test("the whole Mission, Connect and Support cards activate their controls", asy
 
   await gotoFeed(page);
   const refreshedCards = page.locator("#feed .slide.intro .action-card");
+  await page
+    .context()
+    .route(/^https:\/\/(www\.)?patreon\.com\//, (route) =>
+      route.fulfill({ status: 200, body: "" }),
+    );
+  const patreonTab = page.context().waitForEvent("page");
   await refreshedCards
     .nth(1)
     .locator(".action-card-body p")
     .click({ force: true });
-  await expect(page.locator("#newsletterDialog")).toHaveClass(/open/);
+  const opened = await patreonTab;
+  expect(opened.url()).toMatch(/^https:\/\/(www\.)?patreon\.com\//);
+  await opened.close();
 
-  await page.keyboard.press("Escape");
   await gotoFeed(page);
   await page
     .locator("#feed .slide.intro .action-card")

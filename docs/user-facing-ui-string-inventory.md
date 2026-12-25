@@ -55,7 +55,7 @@ Dynamic suggestion labels are produced from catalogue facet values and search vo
 
 The intro slide also contains three action cards:
 - **Mission:** “Mission”, “Open source & ad‑free.”, “Get involved” (`intro.mission.title/body/cta`).
-- **Connect:** “Connect”, “Monthly curated art.”, “Subscribe” (`intro.connect.title/body/cta`).
+- **Connect:** “Connect”, “Monthly curated art.”, “Follow for free” (`intro.connect.title/body/patreon`); “Subscribe” (`intro.connect.cta`) only when no Patreon URL is set.
 - **Support:** “Support”, “Sustained by community.”, “Give” (`intro.support.title/body/cta`).
 
 The intro tagline is pluralized: “Enjoy calm scrolling with {works} public-domain works across {count} source/sources.” (`intro.tagline.one/other`). The visually hidden heading is “A calmer way to scroll.” (`intro.heading`).
@@ -105,7 +105,7 @@ Chapter titles, storyline narratives, shelf names, shelf descriptions and artwor
 |---|---|---|
 | Top bar accessible actions | “Tranquilo, back to the top”; “Toggle music”; “Search”; “Discover shelves” | `topbar.home/music/search/discover` |
 | Collection button | “My Collection”; “My Collection, empty”; “My Collection, {count} item/items” | `topbar.collection.*` |
-| Share banner | “Tranquilo is open source and volunteer-run.”; “Get newsletter”; “Get involved”; “Dismiss” | `topbar.shareBanner.*` |
+| Share banner | “Tranquilo is a calm, ad-free museum of public-domain art.”; “Follow for free on Patreon” (only when a Patreon URL is set); “Get involved”; “Dismiss” | `topbar.shareBanner.*` |
 | Export / clear filter | “Export”; “Show all” | `topbar.filter.export/clear` |
 | Temporary collection upsell | “Saved temporarily in this browser. Permanent collections and organization are part of Tranquilo Curator, still taking shape.”; “Join the waitlist”; “Dismiss” | `upsell.body/cta/dismiss` |
 | Export confirmation | “Your CSV is downloading”; “Syncing across devices, organized lists, and sharing are part of Tranquilo Curator, still taking shape.” | `export.title/body` |
@@ -162,7 +162,7 @@ This section records clear repeats in the source/catalogue, not every instance o
 | Repeated text | Locations / keys | Notes |
 |---|---|---|
 | “Close” | `detail.close`, `support.dialog.close`, `newsletter.close` | Same visible word, separate context-specific keys. |
-| “Subscribe” | `intro.connect.cta`, `newsletter.subscribe` | Same action label on intro card and newsletter modal. |
+| “Subscribe” | `intro.connect.cta`, `newsletter.subscribe` | Same action label on the intro card (without Patreon) and newsletter modal. |
 | “Join the waitlist” | `upsell.cta`, `curator.cta` | Same phrase used for Curator waitlist entry points. |
 | “Dismiss” | `upsell.dismiss`, `topbar.shareBanner.dismiss` | Same visible action in different components. |
 | “My Collection” | `collection.empty.eyebrow`, `topbar.collection.label` | Same label in empty-state and top-bar UI. |

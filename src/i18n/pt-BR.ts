@@ -26,6 +26,7 @@ export const ptBR: Dictionary = {
   "intro.connect.title": "Conecte-se",
   "intro.connect.body": "Arte selecionada todo mês.",
   "intro.connect.cta": "Inscreva-se",
+  "intro.connect.patreon": "Siga gratuitamente",
   "intro.support.title": "Apoie",
   "intro.support.body": "Mantido pela comunidade.",
   "intro.support.cta": "Doe",
@@ -270,8 +271,8 @@ export const ptBR: Dictionary = {
     "Não foi possível atualizar seus salvos — tente novamente",
 
   "topbar.shareBanner.text":
-    "Tranquilo é de código aberto e mantido por voluntários.",
-  "topbar.shareBanner.newsletter": "Receber a newsletter",
+    "Tranquilo é um museu digital calmo e sem anúncios, com arte em domínio público.",
+  "topbar.shareBanner.patreon": "Siga gratuitamente no Patreon",
   "topbar.shareBanner.involved": "Participe",
   "topbar.shareBanner.dismiss": "Fechar",
   "topbar.home": "Tranquilo, voltar ao início",

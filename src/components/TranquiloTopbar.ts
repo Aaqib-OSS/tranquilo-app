@@ -20,6 +20,7 @@
 import tranquiloFlowerVioletUrl from "../../assets/tranquilo-flower-violet.svg";
 import { accountsEnabled } from "../app/accountsFlag";
 import type { ArtistProfile } from "../data/artist-profiles";
+import { TRANQUILO_CONFIG } from "../data/config.generated";
 import {
   currentLocale,
   facetLabel,
@@ -31,6 +32,7 @@ import {
 } from "../i18n/index";
 import type { ITopbarHost } from "../types/ITopbarHost";
 import { on } from "../utils/on";
+import { patreonUrl } from "./patreonLink";
 
 // Duplicated rather than imported from app.ts/slideBuilder.ts: small,
 // fully static, cheaper to copy once than to add an import for -- same
@@ -49,11 +51,16 @@ function escapeHtml(str: unknown): string {
 // title so a pointer user gets a hover tooltip; the collection button's
 // aria-label later gains a count (setCollectionCount), its title doesn't.
 const h = (s: string) => escapeHtml(s);
+const shareBannerPatreonMarkup = () => {
+  const url = patreonUrl(TRANQUILO_CONFIG.patreon.url);
+  if (!url) return "";
+  return `<a id="shareBannerPatreon" href="${h(url)}" target="_blank" rel="noopener" data-donations><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path></svg>${h(t("topbar.shareBanner.patreon"))}</a>`;
+};
 const topbarMarkup = () => `
 <div class="share-banner" id="shareBanner" style="display:none;">
   <span>${h(t("topbar.shareBanner.text"))}</span>
   <div class="share-banner-actions">
-    <button id="shareBannerNewsletter" type="button" data-open-newsletter><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 6-10 7L2 6"></path></svg>${h(t("topbar.shareBanner.newsletter"))}</button>
+    ${shareBannerPatreonMarkup()}
     <a id="shareBannerInvolved" href="${pagePath("get-involved.html")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>${h(t("topbar.shareBanner.involved"))}</a>
     <button id="shareBannerClose" type="button" aria-label="${h(t("topbar.shareBanner.dismiss"))}">&times;</button>
   </div>
@@ -179,8 +186,8 @@ export class TranquiloTopbar extends HTMLElement {
     this.innerHTML = topbarMarkup();
     this.chipsEl = this.requireEl<HTMLElement>("#chips");
     this.shareBannerEl = this.requireEl<HTMLElement>("#shareBanner");
-    const shareBannerNewsletterEl = this.requireEl<HTMLButtonElement>(
-      "#shareBannerNewsletter",
+    const shareBannerPatreonEl = this.querySelector<HTMLAnchorElement>(
+      "#shareBannerPatreon",
     );
     const shareBannerInvolvedEl = this.requireEl<HTMLAnchorElement>(
       "#shareBannerInvolved",
@@ -226,12 +233,11 @@ export class TranquiloTopbar extends HTMLElement {
       this.hideShareBanner();
       this.app?.onShareBannerDismiss();
     });
-    // Fires alongside (not instead of) TranquiloNewsletterModal's own
-    // delegated [data-open-newsletter] document listener, which actually
-    // opens the dialog -- this just reports the click for the funnel.
-    on(shareBannerNewsletterEl, () =>
-      this.app?.onShareBannerCtaClick("newsletter"),
-    );
+    if (shareBannerPatreonEl) {
+      on(shareBannerPatreonEl, () =>
+        this.app?.onShareBannerCtaClick("patreon"),
+      );
+    }
     on(shareBannerInvolvedEl, () =>
       this.app?.onShareBannerCtaClick("get_involved"),
     );

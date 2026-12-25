@@ -1016,6 +1016,27 @@ export async function scrollToSlide(page: Page, index: number) {
   );
 }
 
+// A slide's data-slug as encodeSlugId() writes it into the address bar.
+export function slidePath(slug: string) {
+  const cut = slug.indexOf("-");
+  const source = cut === -1 ? "" : slug.slice(0, cut);
+  let idPart = cut === -1 ? slug : slug.slice(cut + 1);
+  if (source === "commons" && idPart.slice(0, 5) === "File:") {
+    idPart = idPart.slice(5);
+  } else if (source === "europeana") {
+    const m = /^\/([0-9]+)\/(.+)$/.exec(idPart);
+    if (m) idPart = `${m[1]}-${m[2]}`;
+  }
+  // Only what encodeSlugId() escapes; sub-delims stay literal.
+  return `/v/${source}-${idPart.replace(/[%/#?\s]/g, encodeURIComponent)}`;
+}
+
+// The URL sync debounce restarts on every scroll frame.
+export async function waitForSlideUrl(page: Page, slug: string) {
+  const escaped = slidePath(slug).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  await expect(page).toHaveURL(new RegExp(`${escaped}$`), { timeout: 15000 });
+}
+
 // The index the feed is actually resting on, by the same arithmetic the
 // recycling window uses.
 export function activeIndex(page: Page) {
@@ -1064,4 +1085,19 @@ export function serveWideImage(
   predicate: (url: string) => boolean,
 ) {
   page.__wideImages = predicate;
+}
+
+// Nothing on the page opens the newsletter dialog while Patreon is linked,
+// so tests add their own [data-open-newsletter] trigger and click it.
+export async function openNewsletterDialog(page: Page) {
+  await page.evaluate(() => {
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.id = "testNewsletterTrigger";
+    trigger.setAttribute("data-open-newsletter", "");
+    trigger.textContent = "newsletter";
+    document.body.append(trigger);
+  });
+  await page.locator("#testNewsletterTrigger").click();
+  await expect(page.locator("#newsletterDialog")).toHaveClass(/open/);
 }
