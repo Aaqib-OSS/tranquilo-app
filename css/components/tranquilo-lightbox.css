@@ -14,10 +14,11 @@
      lists the lightbox first to match -- the two must move together. */
   z-index:300;
   opacity:0;
+  visibility:hidden;
   pointer-events:none;
-  transition:opacity 0.25s ease, background-color 0.8s ease;
+  transition:opacity 0.25s ease, background-color 0.8s ease, visibility 0s 0.25s;
 }
-.lightbox.open{ opacity:1; pointer-events:auto; }
+.lightbox.open{ opacity:1; visibility:visible; pointer-events:auto; transition-delay:0s; }
 /* Same feed-tuned-inset override reasoning as .detail-modal-inner .d-frame
    above -- the lightbox is a plain fullscreen overlay, so the skeleton
    just fills it exactly (see wireArtworkImageState() in app.js). */
