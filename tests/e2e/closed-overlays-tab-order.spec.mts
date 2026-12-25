@@ -4,7 +4,7 @@
 // the tab order is what a keyboard visitor gets.
 
 import { expect, type Page, test } from "@playwright/test";
-import { gotoFeed } from "./harness.mts";
+import { gotoFeed, openNewsletterDialog } from "./harness.mts";
 
 const CLOSED_OVERLAYS = [
   ".detail-modal:not(.open)",
@@ -48,10 +48,17 @@ test("Tab never reaches into a closed overlay on the homepage", async ({
 }) => {
   await gotoFeed(page);
   // Built on first use, so it has to be opened once to be in the page.
-  await page.locator("#feed [data-open-newsletter]").click();
+  await openNewsletterDialog(page);
   await expect(page.locator("#newsletterEmail")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator("#newsletterDialog")).toHaveCSS("opacity", "0");
+  // Closing refocuses the opener, which the helper appends last.
+  await page.evaluate(() => {
+    const start = document.createElement("div");
+    start.tabIndex = -1;
+    document.body.prepend(start);
+    start.focus();
+  });
 
   const { trapped, stops } = await stopsInClosedOverlays(page);
   expect(stops).toBeGreaterThan(5);
@@ -62,7 +69,7 @@ test("a closing dialog stays visible until its fade-out ends", async ({
   page,
 }) => {
   await gotoFeed(page);
-  await page.locator("#feed [data-open-newsletter]").click();
+  await openNewsletterDialog(page);
   const dialog = page.locator("#newsletterDialog");
   await expect(dialog).toHaveCSS("opacity", "1");
 
