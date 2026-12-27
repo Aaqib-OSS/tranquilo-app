@@ -110,7 +110,7 @@ jobs:
             echo "::error::the cloudgear client is not in the bundle"
             exit 1
           fi
-          if grep -rlE "PATREON_WEBHOOK_SECRET|aws/router\.ts" dist --include='*.js'; then
+          if grep -rlE "PATREON_WEBHOOK_SECRET|\./aws/[A-Za-z]+\.ts" dist --include='*.js'; then
             echo "::error::setup.ts reached the browser bundle"
             exit 1
           fi

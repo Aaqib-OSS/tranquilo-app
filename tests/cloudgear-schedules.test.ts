@@ -1,10 +1,60 @@
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const setup = readFileSync("setup.ts", "utf8");
 const vercel = JSON.parse(readFileSync("vercel.json", "utf8")) as {
   crons: { path: string; schedule: string }[];
 };
+
+const secretsOf = Object.fromEntries(
+  [...setup.matchAll(/const (\w+)Env = secretEnv\((\[[^\]]*\])\);/g)].map(
+    ([, name, list]) => [
+      name,
+      [...list.matchAll(/"([^"]+)"/g)].map(([, secret]) => secret),
+    ],
+  ),
+);
+
+const registered = [
+  ...setup.matchAll(
+    /\.url\("(GET|POST)", "([^"]+)", "\.\/aws\/(\w+)\.ts"[^\n]*env: (\w+)Env \}\)/g,
+  ),
+].map(([, method, path, file, env]) => ({
+  route: `${method} ${path}`,
+  file,
+  env,
+}));
+
+const routed = ["account", "forms", "images", "items", "pages", "track"];
+
+// Names read outside a handler's own bindings, or set by the runtime.
+const UNBOUND = new Set([
+  "AWS_LAMBDA_FUNCTION_NAME",
+  "BLOB_USAGE_SOFT_CAP_BYTES",
+  "FIREWALL_BYPASS_TOKEN",
+  "IMG_ADMIT_FASTPATH_REQUESTS",
+  "IMG_ADMIT_FASTPATH_WINDOW_SECONDS",
+  "NODE_ENV",
+  "PRINT_REGION_DEV_COUNTRY",
+  "VERCEL",
+]);
+
+function envReadBy(file: string, seen = new Set<string>()): Set<string> {
+  const names = new Set<string>();
+  if (seen.has(file)) return names;
+  seen.add(file);
+  const text = readFileSync(file, "utf8");
+  for (const [, name] of text.matchAll(/process\.env\.([A-Z0-9_]+)/g))
+    names.add(name);
+  const runtime = text.replace(/^import type .*$/gm, "");
+  for (const [, target] of runtime.matchAll(
+    /(?:from\s+|import\(\s*)"(\.[^"]+\.ts)"/g,
+  ))
+    for (const name of envReadBy(path.join(path.dirname(file), target), seen))
+      names.add(name);
+  return names;
+}
 
 function setupSchedules() {
   const pattern = /\{ cron: cron`([^`]+)`, query: (\{[^}]*\}) \}/g;
@@ -27,28 +77,30 @@ describe("setup.ts schedules", () => {
 });
 
 describe("setup.ts routes", () => {
-  it("register exactly the routes the router serves", async () => {
-    const { routes } = await import("../aws/router.ts");
-    const registered = [
-      ...setup.matchAll(
-        /\.url\("(GET|POST)", "([^"]+)", "\.\/aws\/router\.ts"/g,
-      ),
-    ].map(([, method, path]) => `${method} ${path}`);
-    expect(registered.sort()).toEqual([...routes.keys()].sort());
-  });
+  it.each(routed)(
+    "register exactly the routes aws/%s.ts serves",
+    async (file) => {
+      const { routes } = await import(`../aws/${file}.ts`);
+      expect(
+        registered
+          .filter((r) => r.file === file)
+          .map((r) => r.route)
+          .sort(),
+      ).toEqual(Object.keys(routes).sort());
+    },
+  );
 
-  it("register the webhooks on their own unsigned function", () => {
+  it("register each webhook on its own unsigned function", () => {
     const hooks = [
       ...setup.matchAll(
         /\.url\("POST", "(\/api\/webhooks\/[^"]+)", "([^"]+)", \{([^\n]*)\}\)/g,
       ),
     ];
-    expect(hooks.map(([, path]) => path).sort()).toEqual([
-      "/api/webhooks/patreon",
-      "/api/webhooks/resend",
+    expect(hooks.map(([, hook, file]) => [hook, file]).sort()).toEqual([
+      ["/api/webhooks/patreon", "./aws/patreonWebhook.ts"],
+      ["/api/webhooks/resend", "./aws/resendWebhook.ts"],
     ]);
-    for (const [, , file, options] of hooks) {
-      expect(file).toBe("./aws/webhooks.ts");
+    for (const [, , , options] of hooks) {
       expect(options).toContain('authenticated: "none"');
     }
   });
@@ -65,8 +117,48 @@ describe("setup.ts routes", () => {
       "RESEND_FROM_EMAIL",
       "OPS_ALERT_EMAIL",
     ]) {
-      expect(setup).toContain(`${name}: "${name}"`);
+      expect(Object.values(secretsOf).flat()).toContain(name);
     }
+  });
+
+  it("bind each function its own file's secrets", () => {
+    for (const { file, env } of registered) expect(env).toBe(file);
+  });
+
+  it.each([...routed, "patreonWebhook", "resendWebhook"])(
+    "give aws/%s.ts no secret its code does not read",
+    (file) => {
+      const reads = envReadBy(`aws/${file}.ts`);
+      const dynamic = file === "images" ? /^(S3_|IMG_CDN_)/ : /^$/;
+      const unread = secretsOf[file].filter(
+        (name) => !reads.has(name) && !dynamic.test(name),
+      );
+      expect(unread).toEqual([]);
+    },
+  );
+
+  it.each([...routed, "patreonWebhook", "resendWebhook"])(
+    "bind every variable aws/%s.ts reads, or list it as optional",
+    (file) => {
+      const [, list] = /optionalEnv: \[([^\]]*)\]/.exec(setup) ?? [];
+      const missing = [...envReadBy(`aws/${file}.ts`)].filter(
+        (name) =>
+          !secretsOf[file].includes(name) &&
+          !UNBOUND.has(name) &&
+          !list.includes(`"${name}"`),
+      );
+      expect(missing).toEqual([]);
+    },
+  );
+
+  it("keep provider keys on the function that calls the provider", () => {
+    const holders = (name: string) =>
+      Object.keys(secretsOf).filter((file) => secretsOf[file].includes(name));
+    expect(holders("GELATO_KEY")).toEqual(["items"]);
+    expect(holders("S3_SECRET_ACCESS_KEY")).toEqual(["images"]);
+    expect(holders("BLOB_READ_WRITE_TOKEN")).toEqual(["images"]);
+    expect(holders("PATREON_WEBHOOK_SECRET")).toEqual(["patreonWebhook"]);
+    expect(holders("RESEND_WEBHOOK_SECRET")).toEqual(["resendWebhook"]);
   });
 
   it("serve the site without an empty root object", () => {

@@ -44,6 +44,9 @@ describe("attachApiOrigin", () => {
       expect(body.PathPattern).toBe(pattern);
       expect(body.TargetOriginId).toBe("api");
       expect(body.CachePolicyId).toBe("4135ea2d-6df8-44a3-9df3-4b5a84be39ad");
+      expect(body.ResponseHeadersPolicyId).toBe(
+        "67f7725c-6f97-4210-82d7-5512b31e9d03",
+      );
     }
   });
 
@@ -76,14 +79,18 @@ describe("attachApiOrigin", () => {
 
 describe("SITE_API_PATTERNS", () => {
   it("cover every route the router serves", async () => {
-    const { routes } = await import("../aws/router.ts");
+    const groups = ["account", "forms", "images", "items", "pages", "track"];
+    const modules = await Promise.all(
+      groups.map((group) => import(`../aws/${group}.ts`)),
+    );
+    const routes = modules.flatMap((m) => Object.keys(m.routes));
     const matchers = SITE_API_PATTERNS.map(
       (pattern) =>
         new RegExp(
           `^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`,
         ),
     );
-    for (const key of routes.keys()) {
+    for (const key of routes) {
       const path = key.split(" ")[1].replace(/\{\w+\}/g, "x");
       expect(
         matchers.some((m) => m.test(path)),

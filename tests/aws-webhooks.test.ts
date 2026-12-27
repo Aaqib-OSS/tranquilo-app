@@ -10,9 +10,10 @@ vi.mock("../api/webhooks/patreon.ts", () => ({
   default: () => seen.files.push("patreon"),
 }));
 
-import handler from "../aws/webhooks.ts";
+import patreon from "../aws/patreonWebhook.ts";
+import resend from "../aws/resendWebhook.ts";
 
-async function call(method: string, path: string) {
+async function call(handler: typeof resend, method: string) {
   const res = {
     code: 0,
     status(code: number) {
@@ -23,7 +24,7 @@ async function call(method: string, path: string) {
       return res;
     },
   };
-  const req = { method, url: `https://hooks.invalid${path}`, headers: {} };
+  const req = { method, url: "https://hooks.invalid/", headers: {} };
   await handler(
     req as unknown as VercelRequest,
     res as unknown as VercelResponse,
@@ -35,16 +36,16 @@ beforeEach(() => {
   seen.files.length = 0;
 });
 
-describe("aws/webhooks", () => {
+describe("aws webhooks", () => {
   it("serves both webhooks without the origin secret", async () => {
-    await call("POST", "/api/webhooks/resend");
-    await call("POST", "/api/webhooks/patreon");
+    await call(resend, "POST");
+    await call(patreon, "POST");
     expect(seen.files).toEqual(["resend", "patreon"]);
   });
 
-  it("answers 404 for any other path or method", async () => {
-    expect((await call("GET", "/api/webhooks/resend")).code).toBe(404);
-    expect((await call("POST", "/api/items")).code).toBe(404);
+  it("answers 404 for any other method", async () => {
+    expect((await call(resend, "GET")).code).toBe(404);
+    expect((await call(patreon, "GET")).code).toBe(404);
     expect(seen.files).toHaveLength(0);
   });
 });

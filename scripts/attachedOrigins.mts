@@ -9,6 +9,7 @@ const ALL_METHODS = [
 ];
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
+const SECURITY_HEADERS = "67f7725c-6f97-4210-82d7-5512b31e9d03";
 
 export const API_ORIGIN_ID = "api";
 
@@ -64,6 +65,7 @@ export function attachedApiOrigin(patterns: readonly string[]): string {
       },
       CachePolicyId: CACHING_DISABLED,
       OriginRequestPolicyId: ALL_VIEWER_EXCEPT_HOST,
+      ResponseHeadersPolicyId: SECURITY_HEADERS,
       Compress: true,
     };
     return `    behavior {\n      path_pattern: ${quote(pattern)}\n      behavior: ${quote(JSON.stringify(behavior))}\n    }\n`;
