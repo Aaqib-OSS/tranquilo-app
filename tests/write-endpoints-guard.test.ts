@@ -10,6 +10,7 @@ vi.stubEnv("ITEMS_CURSOR_SECRET", "test-secret");
 const { default: track } = await import("../api/track.ts");
 const { default: subscribe } = await import("../api/subscribe.ts");
 const { default: submit } = await import("../api/submit-collection.ts");
+const { default: items } = await import("../api/items.ts");
 
 interface MockRes {
   statusCode: number;
@@ -262,4 +263,21 @@ describe("api/submit-collection", () => {
     await submit(post({ kind: "feedback", message: "hi" }), res);
     expect(res.statusCode).toBe(429);
   });
+});
+
+describe("api/items curated shapes", () => {
+  it.each(["storylines", "shelves", "music", "heroes"])(
+    "answers 429 for %s once the bucket is empty",
+    async (shape) => {
+      sqlMock.query.mockResolvedValue([]);
+      const res = mockRes();
+      const req = {
+        method: "GET",
+        query: { shape },
+        headers: post({}).headers,
+      };
+      await items(req as never, res);
+      expect(res.statusCode).toBe(429);
+    },
+  );
 });

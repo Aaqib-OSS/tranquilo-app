@@ -302,7 +302,12 @@ async function handleReport(
     return;
   }
 
-  const slug = encodeURIComponent(`${body.itemSource}-${body.itemNativeId}`);
+  const slug = encodeURIComponent(
+    `${body.itemSource}-${body.itemNativeId}`.replace(
+      /\p{Surrogate}/gu,
+      "\uFFFD",
+    ),
+  );
   const itemUrl = `${getOrigin(req)}/v/${slug}`;
   const reportLine = categories.length
     ? categories.join(", ")

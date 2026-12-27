@@ -96,6 +96,16 @@ async function call(
   return res as Reply;
 }
 
+it("refuses a POST that is not JSON", async () => {
+  const reply = await call(
+    "POST",
+    "verify",
+    { token: "x" },
+    { "content-type": "application/x-www-form-urlencoded" },
+  );
+  expect(reply.statusCode).toBe(415);
+});
+
 function linkToken(): string {
   const text = sentEmails.at(-1)?.text ?? "";
   const match = /\?signin=([A-Za-z0-9_-]+)/.exec(text);

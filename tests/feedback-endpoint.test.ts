@@ -303,6 +303,11 @@ describe("report", () => {
     expect(sent.body.text + sent.body.html).not.toContain("elsewhere.example");
   });
 
+  it("still sends a report whose ids are not valid text", async () => {
+    await post({ ...VALID_REPORT, itemNativeId: "1\ud800" });
+    expect(sent.body.html).toContain("/v/met-1%EF%BF%BD");
+  });
+
   it("says No comment provided when no comment was given", async () => {
     await post(VALID_REPORT);
     expect(sent.body.text).toContain("Comment: No comment provided");

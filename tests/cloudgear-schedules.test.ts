@@ -151,6 +151,29 @@ describe("setup.ts routes", () => {
     },
   );
 
+  const MAIL = ["RESEND_API_KEY", "RESEND_FROM_EMAIL"];
+  const NOTIFY = [...MAIL, "SUBMIT_NOTIFY_EMAIL", "OPS_ALERT_EMAIL"];
+  it.each([
+    ["account", [...MAIL, "AUTH_SITE_ORIGIN"]],
+    ["forms", NOTIFY],
+    ["items", [...NOTIFY, "GELATO_KEY"]],
+    [
+      "images",
+      [
+        "BLOB_READ_WRITE_TOKEN",
+        "IMG_CDN_BASE_URL",
+        "S3_ACCESS_KEY_ID",
+        "S3_BUCKET",
+        "S3_REGION",
+        "S3_SECRET_ACCESS_KEY",
+      ],
+    ],
+    ["resendWebhook", [...NOTIFY, "RESEND_WEBHOOK_SECRET"]],
+    ["patreonWebhook", ["DATABASE_URL", "PATREON_WEBHOOK_SECRET"]],
+  ])("bind aws/%s.ts the secrets it cannot work without", (file, needed) => {
+    expect(secretsOf[file]).toEqual(expect.arrayContaining(needed));
+  });
+
   it("keep provider keys on the function that calls the provider", () => {
     const holders = (name: string) =>
       Object.keys(secretsOf).filter((file) => secretsOf[file].includes(name));
