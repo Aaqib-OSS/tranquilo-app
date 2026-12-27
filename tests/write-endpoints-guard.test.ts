@@ -274,7 +274,7 @@ describe("api/items curated shapes", () => {
       const req = {
         method: "GET",
         query: { shape },
-        headers: post({}).headers,
+        headers: { "x-forwarded-for": "203.0.113.7" },
       };
       await items(req as never, res);
       expect(res.statusCode).toBe(429);
