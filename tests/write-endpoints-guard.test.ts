@@ -1,5 +1,5 @@
 import type { VercelResponse } from "@vercel/node";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const sqlMock = vi.hoisted(() => ({
   query: vi.fn(async (_text: string, _params?: unknown[]) => [] as unknown[]),
@@ -120,6 +120,15 @@ describe("api/subscribe", () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it.each(["constructor", "toString", "__proto__"])(
+    "rejects the inherited property name %s as a source",
+    async (source) => {
+      const res = mockRes();
+      await subscribe(post({ email: "a@b.co", source }), res);
+      expect(res.statusCode).toBe(400);
+    },
+  );
+
   it("answers 429 once the per-IP bucket is empty", async () => {
     sqlMock.query.mockResolvedValue([]);
     const res = mockRes();
@@ -152,6 +161,53 @@ describe("api/subscribe", () => {
     );
     errors.mockRestore();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("email routes on a deployment", () => {
+  const send = vi.fn();
+  const signup = post({ email: "a@b.co", source: "pro_waitlist" });
+  const feedback = post({ kind: "feedback", message: "hi" });
+
+  beforeEach(() => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubGlobal("fetch", send.mockReset());
+  });
+  afterEach(() => {
+    vi.stubEnv("VERCEL", "");
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["subscribe", subscribe, signup],
+    ["submit", submit, feedback],
+  ])(
+    "%s sends nothing when the budget can't be read",
+    async (_name, handler, req) => {
+      sqlMock.query.mockRejectedValue(new Error("down"));
+      const res = mockRes();
+      await handler(req, res);
+      expect(res.statusCode).toBe(503);
+      expect(res.headers["Retry-After"]).toBeDefined();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("budgets a visitor without an address in a shared bucket", async () => {
+    sqlMock.query.mockResolvedValue([]);
+    const res = mockRes();
+    await submit(
+      {
+        method: "POST",
+        body: { kind: "feedback", message: "hi" },
+        headers: {},
+      } as never,
+      res,
+    );
+    expect(res.statusCode).toBe(429);
+    expect(sqlMock.query.mock.calls[0][1]?.[0]).toBe(
+      "write:submit:unidentified",
+    );
   });
 });
 

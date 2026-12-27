@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSql } from "./helpers/pg.ts";
 
@@ -53,6 +54,8 @@ describe("prune-visitor-data", () => {
         "('detail:old', now() - interval '3 days'), ('detail:new', now()), " +
         "('quote:old', now() - interval '3 days'), ('quote:new', now()), " +
         "('write:track:old', now() - interval '3 days'), ('write:track:new', now()), " +
+        "('auth-email:old', now() - interval '3 days'), ('auth-email:new', now()), " +
+        "('auth-visitor:old', now() - interval '3 days'), ('auth-visitor:new', now()), " +
         "('key:5', now() - interval '400 days'), " +
         "('other-key', now() - interval '30 days')",
     );
@@ -71,11 +74,18 @@ describe("prune-visitor-data", () => {
     const res = fakeRes();
     await handler(authed, res);
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ events: 1, buckets: 5, usage: 1 });
+    expect(res.body).toEqual({
+      events: 1,
+      buckets: 7,
+      usage: 1,
+      signIns: 0,
+    });
     const left = await sql.query(
       "SELECT ip FROM visitor_fetch_state ORDER BY ip",
     );
     expect(left.map((r: { ip: string }) => r.ip)).toEqual([
+      "auth-email:new",
+      "auth-visitor:new",
       "detail:new",
       "img:new",
       "items:new",
@@ -87,6 +97,37 @@ describe("prune-visitor-data", () => {
     const usage = await sql.query("SELECT count(*)::int AS n FROM api_usage");
     expect(usage).toEqual([{ n: 1 }]);
   });
+
+  it("deletes expired sign-in links and sessions once the tables exist", async () => {
+    await sql.$db.exec(
+      readFileSync(
+        new URL("../sql/067_user_accounts.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await sql.query("INSERT INTO users (email) VALUES ('a@example.org')");
+    await sql.query(
+      "INSERT INTO auth_links (token_hash, email, expires_at) VALUES " +
+        "('old', 'a@example.org', now() - interval '1 minute'), " +
+        "('new', 'a@example.org', now() + interval '1 minute')",
+    );
+    await sql.query(
+      "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES " +
+        "('old', 1, now() - interval '1 minute'), ('new', 1, now() + interval '1 day')",
+    );
+    const { default: handler } = await import(
+      "../lib/cron/prune-visitor-data.ts"
+    );
+    const res = fakeRes();
+    await handler(authed, res);
+    expect(res.body).toMatchObject({ signIns: 2 });
+    expect(await sql.query("SELECT token_hash FROM auth_links")).toEqual([
+      { token_hash: "new" },
+    ]);
+    expect(await sql.query("SELECT token_hash FROM sessions")).toEqual([
+      { token_hash: "new" },
+    ]);
+  });
 });
 
 describe("sql/061 hashed-key cleanup", () => {
@@ -95,7 +136,6 @@ describe("sql/061 hashed-key cleanup", () => {
       "INSERT INTO visitor_fetch_state (ip) VALUES " +
         "('203.0.113.7'), ('2001:db8::1'), ('items:0123456789abcdef'), ('img:0123456789abcdef')",
     );
-    const { readFileSync } = await import("node:fs");
     await sql.$db.exec(
       readFileSync(
         new URL("../sql/061_visitor_state_hashed_keys.sql", import.meta.url),

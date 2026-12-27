@@ -59,6 +59,13 @@ describe("checkRecentImageLoadFailures", () => {
     expect(alerts).toEqual([]);
   });
 
+  it("ignores a source name that is not ours", async () => {
+    const alerts = await checkRecentImageLoadFailures(
+      clientReturning([row({ source: "met'\n\nSee https://x.example" })]),
+    );
+    expect(alerts).toEqual([]);
+  });
+
   it("still alerts for a small failure count spread across many page loads", async () => {
     // Few events but many distinct clients is a real outage in its early
     // minutes -- the opposite shape from the crawler bursts.

@@ -27,12 +27,12 @@ import {
 const MAX_BODY_BYTES = 2048;
 const FIELD_MAX = { email: 254, source: 40, locale: 20 };
 
-const VALID_SOURCES: Record<string, boolean> = {
-  pro_waitlist: true,
-  feature_notify: true,
-  newsletter_submit: true,
-  homepage_newsletter: true,
-};
+const VALID_SOURCES = new Set<unknown>([
+  "pro_waitlist",
+  "feature_notify",
+  "newsletter_submit",
+  "homepage_newsletter",
+]);
 
 // Contact Properties must exist on the account before create-contact
 // can set one, or it 422s ("One or more properties do not exist"). This
@@ -173,7 +173,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.json({ error: "Invalid email" });
     return;
   }
-  if (!VALID_SOURCES[source]) {
+  if (!VALID_SOURCES.has(source)) {
     // A visitor can't choose the source -- each form hard-codes it -- so an
     // unknown one means a form and this list disagree.
     await reportProblem(

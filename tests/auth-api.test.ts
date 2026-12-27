@@ -85,7 +85,11 @@ async function call(
       method,
       query: { action },
       body,
-      headers: { host: "tranquilo.art", ...headers },
+      headers: {
+        host: "tranquilo.art",
+        "content-type": "application/json",
+        ...headers,
+      },
     } as unknown as VercelRequest,
     res as unknown as VercelResponse,
   );

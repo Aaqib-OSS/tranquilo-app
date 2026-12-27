@@ -42,7 +42,7 @@ afterEach(() => {
 
 async function post(body: any) {
   const res = mockRes();
-  await handler({ method: "POST", body } as any, res);
+  await handler({ method: "POST", body, headers: {} } as any, res);
   return res;
 }
 

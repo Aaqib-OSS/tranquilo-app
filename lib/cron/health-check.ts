@@ -195,7 +195,11 @@ async function checkRecentImageLoadFailures(client: Sql) {
     errors: number | string;
   }[];
   return rows
-    .filter((r) => Number(r.page_loads) >= IMAGE_LOAD_FAILED_MIN_PAGE_LOADS)
+    .filter(
+      (r) =>
+        SOURCES.includes(r.source) &&
+        Number(r.page_loads) >= IMAGE_LOAD_FAILED_MIN_PAGE_LOADS,
+    )
     .map(
       (r) =>
         `Source '${r.source}': ${r.n} failed image load(s) across ${

@@ -100,9 +100,10 @@ jobs:
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
           IMG_CDN_BASE_URL: ${{ secrets.IMG_CDN_BASE_URL }}
+          LIMIT: ${{ inputs.limit || 300 }}
         run: |
           bun scripts/warm_image_cache.mts --commit --tier display \
-            --limit ${{ github.event_name == 'workflow_dispatch' && inputs.limit || 300 }}
+            --limit "$LIMIT"
 
   warm-lightbox:
     runs-on: ubuntu-latest
@@ -129,5 +130,6 @@ jobs:
           S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
           IMG_CDN_BASE_URL: ${{ secrets.IMG_CDN_BASE_URL }}
+          LIMIT: ${{ inputs.limit || 300 }}
         run: |
-          bun scripts/warm_image_cache.mts --commit --tier lightbox --limit ${{ inputs.limit }}
+          bun scripts/warm_image_cache.mts --commit --tier lightbox --limit "$LIMIT"

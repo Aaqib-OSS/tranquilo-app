@@ -58,7 +58,10 @@ afterEach(() => {
 
 async function post(body: any) {
   const res = mockRes();
-  await handler({ method: "POST", body, headers: {} } as any, res);
+  await handler(
+    { method: "POST", body, headers: { host: "tranquilo.art" } } as any,
+    res,
+  );
   return res;
 }
 
@@ -290,6 +293,14 @@ describe("report", () => {
     expect(sent.body.text).toContain(
       "A user made a report at: https://tranquilo.art/v/met-437123",
     );
+  });
+
+  it("builds the link itself and ignores one sent by the visitor", async () => {
+    await post({ ...VALID_REPORT, itemUrl: "https://elsewhere.example/x" });
+    expect(sent.body.html).toContain(
+      'href="https://tranquilo.art/v/met-437123"',
+    );
+    expect(sent.body.text + sent.body.html).not.toContain("elsewhere.example");
   });
 
   it("says No comment provided when no comment was given", async () => {

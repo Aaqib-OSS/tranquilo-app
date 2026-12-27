@@ -18,6 +18,12 @@ const WRITE_LIMITS = {
   submit: { capacity: 5, refill_per_sec: 1 / 120, enforce: true },
 };
 
+const EMAIL_ROUTES = new Set<string>(["subscribe", "submit"]);
+
+function deployed(): boolean {
+  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
 const EVENT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 const MAX_PROPS_DEPTH = 3;
 const MAX_PROPS_KEYS = 50;
@@ -84,7 +90,9 @@ function writeRateLimited(
   res: GuardResponse,
   route: keyof typeof WRITE_LIMITS,
 ): Promise<boolean> {
-  return writeRateLimitOrRespond(sql, req, res, route, WRITE_LIMITS[route]);
+  return writeRateLimitOrRespond(sql, req, res, route, WRITE_LIMITS[route], {
+    requireBudget: deployed() && EMAIL_ROUTES.has(route),
+  });
 }
 
 export {

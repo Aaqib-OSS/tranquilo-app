@@ -74,6 +74,10 @@ function queryText(params: QueryParams): string {
   return (scalar(params.q) ?? "").trim().slice(0, MAX_QUERY_CHARS);
 }
 
+function likeText(q: string): string {
+  return q.replace(/[\\%_]/g, "\\$&");
+}
+
 interface ItemRow {
   id: string;
   source: string;
@@ -649,7 +653,7 @@ function suggestQuery(params: QueryParams): BuiltQuery {
         ` SELECT value, type, rank, item_count FROM items_vocab_locale` +
         `  WHERE locale = $2 AND key LIKE '%' || immutable_unaccent(lower($1)) || '%'` +
         `) s ORDER BY rank ASC, item_count DESC, value ASC LIMIT ${SUGGEST_LIMIT}`,
-      params: [q, locale],
+      params: [likeText(q), locale],
       suggest: true,
     };
   }
@@ -658,7 +662,7 @@ function suggestQuery(params: QueryParams): BuiltQuery {
       `SELECT value, type, item_count FROM items_vocab ` +
       ` WHERE key LIKE '%' || immutable_unaccent(lower($1)) || '%' ` +
       ` ORDER BY rank ASC, item_count DESC, value ASC LIMIT ${SUGGEST_LIMIT}`,
-    params: [q],
+    params: [likeText(q)],
     suggest: true,
   };
 }
@@ -868,7 +872,7 @@ function buildQuery(
   // scripts/verify_feed_fixtures.mts.
   const q = queryText(params);
   if (q) {
-    const needle = `immutable_unaccent(lower(${bind(q)}))`;
+    const needle = `immutable_unaccent(lower(${bind(likeText(q))}))`;
     const locale = parseLocaleParam(params.locale);
     const clauses = [
       locale === null || locale === "en"
@@ -1101,6 +1105,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.json({ error: "coverage needs a locale" });
     return;
   }
+
+  if (
+    PUBLIC_ONLY_SHAPES.has(shape ?? "") &&
+    (await itemsRateLimitOrRespond(client, req, res, 1))
+  )
+    return;
 
   // Storylines/set-of-works: different tables, dispatched before
   // buildQuery(). Each has an eager index shape (small, always fetched)
