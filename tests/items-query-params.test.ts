@@ -90,3 +90,14 @@ describe("buildQuery with an oversized ?q=", () => {
     ]);
   });
 });
+
+describe("buildQuery with LIKE wildcards in ?q=", () => {
+  it.each([
+    ["100%", "100\\%"],
+    ["a_b", "a\\_b"],
+    ["a\\b", "a\\\\b"],
+  ])("matches %s literally", (typed, bound) => {
+    expect(buildQuery({ ...MANIFEST_PAGE, q: typed }).params).toContain(bound);
+    expect(buildQuery({ shape: "suggest", q: typed }).params).toEqual([bound]);
+  });
+});

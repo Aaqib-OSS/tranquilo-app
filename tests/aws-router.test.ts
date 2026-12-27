@@ -22,7 +22,25 @@ vi.mock("../api/v/[slug].ts", () => handlerFor("v"));
 vi.mock("../api/img/[source]/[id]/[tier].ts", () => handlerFor("img"));
 vi.mock("../api/og/[slug].ts", () => handlerFor("og"));
 
-import handler from "../aws/router.ts";
+import * as account from "../aws/account.ts";
+import * as forms from "../aws/forms.ts";
+import * as images from "../aws/images.ts";
+import * as items from "../aws/items.ts";
+import * as pages from "../aws/pages.ts";
+import * as track from "../aws/track.ts";
+
+const groups = [account, forms, images, items, pages, track];
+
+function handlerOf(method: string, path: string) {
+  const verb = method === "HEAD" ? "GET" : method;
+  const group = groups.find(({ routes }) =>
+    Object.keys(routes).some((key) => {
+      const pattern = key.replace(/\{\w+\}/g, "[^/]+");
+      return new RegExp(`^${pattern}$`).test(`${verb} ${path}`);
+    }),
+  );
+  return (group ?? items).default;
+}
 
 function response() {
   const res = {
@@ -62,7 +80,7 @@ async function call(
     headers,
   } as unknown as VercelRequest;
   const res = response();
-  await handler(req, res as unknown as VercelResponse);
+  await handlerOf(method, path)(req, res as unknown as VercelResponse);
   return res;
 }
 
@@ -75,7 +93,7 @@ afterEach(() => {
   delete process.env.ORIGIN_SECRET;
 });
 
-describe("aws/router origin check", () => {
+describe("aws routes origin check", () => {
   it("refuses a request without the CDN's origin secret", async () => {
     const res = await call("GET", "/api/items", {}, {});
     expect(res.code).toBe(403);
@@ -103,7 +121,7 @@ describe("aws/router origin check", () => {
   });
 });
 
-describe("aws/router routing", () => {
+describe("aws routes routing", () => {
   it("keeps the existing routes", async () => {
     await call("GET", "/api/items", { q: "x" });
     await call("POST", "/api/track");
@@ -173,7 +191,7 @@ describe("aws/router routing", () => {
   });
 });
 
-describe("aws/router robustness", () => {
+describe("aws routes robustness", () => {
   it("serves HEAD like GET", async () => {
     await call("HEAD", "/sitemap.xml");
     expect(seen.calls.map((c) => c.file)).toEqual(["sitemap"]);
@@ -189,7 +207,7 @@ describe("aws/router robustness", () => {
   });
 });
 
-describe("aws/router path parameters", () => {
+describe("aws routes path parameters", () => {
   it("takes parameters from the concrete path", async () => {
     await call("GET", "/img/met/123/thumb");
     expect(seen.calls[0]).toEqual({

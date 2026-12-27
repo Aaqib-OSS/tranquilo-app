@@ -29,8 +29,10 @@
 # this section if you'd rather leave it under the default owner.
 # ---------------------------------------------------------------------
 /.github/workflows/  @elaous
+/.github/actions/    @elaous
 /vercel.json         @elaous
 
 # Cloud deployment definition and its config.
 /setup.ts            @elaous
 /cloudgear.*         @elaous
+/aws/                @elaous

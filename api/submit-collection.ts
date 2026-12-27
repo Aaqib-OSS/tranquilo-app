@@ -9,6 +9,7 @@ import { getSql } from "../lib/db.ts";
 import { escapeHtml } from "../lib/html-escape.ts";
 import { isValidEmail } from "../lib/is-valid-email.ts";
 import { requestLocale } from "../lib/request-locale.ts";
+import { getOrigin } from "../lib/request-origin.ts";
 import { reportError, reportProblem } from "../lib/sentry.ts";
 import {
   rejectOverlongField,
@@ -259,7 +260,7 @@ function reportTimestamp(): string {
 }
 
 async function handleReport(
-  _req: VercelRequest,
+  req: VercelRequest,
   res: VercelResponse,
   body: FormBody,
 ): Promise<void> {
@@ -301,7 +302,13 @@ async function handleReport(
     return;
   }
 
-  const itemUrl = body.itemUrl || "(not given)";
+  const slug = encodeURIComponent(
+    `${body.itemSource}-${body.itemNativeId}`.replace(
+      /\p{Surrogate}/gu,
+      "\uFFFD",
+    ),
+  );
+  const itemUrl = `${getOrigin(req)}/v/${slug}`;
   const reportLine = categories.length
     ? categories.join(", ")
     : "(no category selected)";

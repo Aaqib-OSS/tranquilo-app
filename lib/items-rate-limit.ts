@@ -5,7 +5,7 @@
 // keyed by lib/visitor-hash.ts, never a raw IP.
 //
 // Fails open like the image budget: an unreachable database is not a reason
-// to refuse every visitor. Responses served from the edge cache never reach
+// to refuse every visitor. Routes that send email require a budget instead. Responses served from the edge cache never reach
 // this check.
 
 import { carriesBypassToken } from "./bypass-token.ts";
@@ -270,8 +270,17 @@ export async function writeRateLimitOrRespond(
   res: RateLimitResponse,
   route: string,
   limits: Limits,
+  { requireBudget = false }: { requireBudget?: boolean } = {},
 ): Promise<boolean> {
-  return rateLimitOrRespond(sql, req, res, 1, limits, `write:${route}`);
+  return rateLimitOrRespond(
+    sql,
+    req,
+    res,
+    1,
+    limits,
+    `write:${route}`,
+    requireBudget,
+  );
 }
 
 // One Gelato quote costs one token from a bucket of its own.
@@ -291,10 +300,19 @@ async function rateLimitOrRespond(
   cost: number,
   limits: Limits,
   kind: BudgetKind,
+  requireBudget = false,
 ): Promise<boolean> {
-  const visitor = visitorKey(clientIp(req));
+  const visitor =
+    visitorKey(clientIp(req)) ?? (requireBudget ? "unidentified" : null);
   const bypass = kind === "items" && carriesBypassToken(req);
   const verdict = await acquireBudget(sql, visitor, cost, limits, kind);
+  if (requireBudget && verdict.allowed && verdict.reason !== "ok") {
+    res.statusCode = 503;
+    res.setHeader("Retry-After", "5");
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ error: "Temporarily unavailable" });
+    return true;
+  }
   if (verdict.allowed) {
     if (kind === "items" && sql && visitor) {
       if (bypass && verdict.reason === "ok")

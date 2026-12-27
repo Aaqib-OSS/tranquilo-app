@@ -1,5 +1,5 @@
 import type { VercelResponse } from "@vercel/node";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const sqlMock = vi.hoisted(() => ({
   query: vi.fn(async (_text: string, _params?: unknown[]) => [] as unknown[]),
@@ -10,6 +10,7 @@ vi.stubEnv("ITEMS_CURSOR_SECRET", "test-secret");
 const { default: track } = await import("../api/track.ts");
 const { default: subscribe } = await import("../api/subscribe.ts");
 const { default: submit } = await import("../api/submit-collection.ts");
+const { default: items } = await import("../api/items.ts");
 
 interface MockRes {
   statusCode: number;
@@ -120,6 +121,15 @@ describe("api/subscribe", () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it.each(["constructor", "toString", "__proto__"])(
+    "rejects the inherited property name %s as a source",
+    async (source) => {
+      const res = mockRes();
+      await subscribe(post({ email: "a@b.co", source }), res);
+      expect(res.statusCode).toBe(400);
+    },
+  );
+
   it("answers 429 once the per-IP bucket is empty", async () => {
     sqlMock.query.mockResolvedValue([]);
     const res = mockRes();
@@ -152,6 +162,53 @@ describe("api/subscribe", () => {
     );
     errors.mockRestore();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("email routes on a deployment", () => {
+  const send = vi.fn();
+  const signup = post({ email: "a@b.co", source: "pro_waitlist" });
+  const feedback = post({ kind: "feedback", message: "hi" });
+
+  beforeEach(() => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubGlobal("fetch", send.mockReset());
+  });
+  afterEach(() => {
+    vi.stubEnv("VERCEL", "");
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["subscribe", subscribe, signup],
+    ["submit", submit, feedback],
+  ])(
+    "%s sends nothing when the budget can't be read",
+    async (_name, handler, req) => {
+      sqlMock.query.mockRejectedValue(new Error("down"));
+      const res = mockRes();
+      await handler(req, res);
+      expect(res.statusCode).toBe(503);
+      expect(res.headers["Retry-After"]).toBeDefined();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("budgets a visitor without an address in a shared bucket", async () => {
+    sqlMock.query.mockResolvedValue([]);
+    const res = mockRes();
+    await submit(
+      {
+        method: "POST",
+        body: { kind: "feedback", message: "hi" },
+        headers: {},
+      } as never,
+      res,
+    );
+    expect(res.statusCode).toBe(429);
+    expect(sqlMock.query.mock.calls[0][1]?.[0]).toBe(
+      "write:submit:unidentified",
+    );
   });
 });
 
@@ -206,4 +263,21 @@ describe("api/submit-collection", () => {
     await submit(post({ kind: "feedback", message: "hi" }), res);
     expect(res.statusCode).toBe(429);
   });
+});
+
+describe("api/items curated shapes", () => {
+  it.each(["storylines", "shelves", "music", "heroes"])(
+    "answers 429 for %s once the bucket is empty",
+    async (shape) => {
+      sqlMock.query.mockResolvedValue([]);
+      const res = mockRes();
+      const req = {
+        method: "GET",
+        query: { shape },
+        headers: { "x-forwarded-for": "203.0.113.7" },
+      };
+      await items(req as never, res);
+      expect(res.statusCode).toBe(429);
+    },
+  );
 });

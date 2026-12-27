@@ -39,6 +39,11 @@ const METHODS = new Map<string, string>([
   ["session", "GET"],
 ]);
 
+function isJson(req: VercelRequest): boolean {
+  const type = req.headers?.["content-type"] ?? "";
+  return /^application\/json\s*(;|$)/i.test(type);
+}
+
 function fail(res: VercelResponse, status: number, error: string) {
   res.statusCode = status;
   res.json({ error });
@@ -55,6 +60,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader("Allow", method);
     return fail(res, 405, "Method not allowed");
   }
+  // Cross-site forms cannot send JSON without a CORS preflight.
+  if (method === "POST" && !isJson(req))
+    return fail(res, 415, "Content-Type must be application/json");
 
   const sql = getSql();
   if (!sql) return fail(res, 503, "Sign-in is unavailable");

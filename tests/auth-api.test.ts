@@ -85,12 +85,26 @@ async function call(
       method,
       query: { action },
       body,
-      headers: { host: "tranquilo.art", ...headers },
+      headers: {
+        host: "tranquilo.art",
+        "content-type": "application/json",
+        ...headers,
+      },
     } as unknown as VercelRequest,
     res as unknown as VercelResponse,
   );
   return res as Reply;
 }
+
+it("refuses a POST that is not JSON", async () => {
+  const reply = await call(
+    "POST",
+    "verify",
+    { token: "x" },
+    { "content-type": "application/x-www-form-urlencoded" },
+  );
+  expect(reply.statusCode).toBe(415);
+});
 
 function linkToken(): string {
   const text = sentEmails.at(-1)?.text ?? "";

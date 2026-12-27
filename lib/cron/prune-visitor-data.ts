@@ -1,13 +1,13 @@
 // Daily retention for visitor-keyed rows: denial counters are kept 30 days,
-// per-day bucket rows for the items, detail, quote, write and image budgets two days (their
-// key changes daily, so older rows can never be read again). API key usage
+// per-day bucket rows for the items, detail, quote, write, image and sign-in budgets two days, and
+// sign-in links and sessions until they expire. API key usage
 // counters are kept 13 months; key buckets ("key:<id>") are never pruned.
 //
 // Required env vars: CRON_SECRET, DATABASE_URL.
 import * as Sentry from "@sentry/node";
 import { isCronAuthorized } from "../cron-auth.ts";
 import type { CronRequest, CronResponse } from "../cron-types.ts";
-import { getSql } from "../db.ts";
+import { getSql, type Sql } from "../db.ts";
 import { reportError } from "../sentry.ts";
 
 const EVENT_RETENTION_DAYS = 30;
@@ -23,6 +23,22 @@ function monitorConfig() {
     maxRuntime: 5,
     timezone: "UTC",
   };
+}
+
+// Sign-in tables exist only once sql/067 has run.
+async function pruneSignIns(sql: Sql): Promise<number> {
+  const [{ ready }] = (await sql.query(
+    "SELECT to_regclass('auth_links') IS NOT NULL " +
+      "AND to_regclass('sessions') IS NOT NULL AS ready",
+  )) as { ready: boolean }[];
+  if (!ready) return 0;
+  const links = await sql.query(
+    "DELETE FROM auth_links WHERE expires_at < now() RETURNING 1",
+  );
+  const sessions = await sql.query(
+    "DELETE FROM sessions WHERE expires_at < now() RETURNING 1",
+  );
+  return links.length + sessions.length;
 }
 
 export default async function handler(req: CronRequest, res: CronResponse) {
@@ -47,7 +63,7 @@ export default async function handler(req: CronRequest, res: CronResponse) {
     )) as unknown[];
     const buckets = (await sql.query(
       "DELETE FROM visitor_fetch_state " +
-        "WHERE (ip LIKE 'items:%' OR ip LIKE 'img:%' OR ip LIKE 'detail:%' OR ip LIKE 'quote:%' OR ip LIKE 'write:%') " +
+        "WHERE (ip LIKE 'items:%' OR ip LIKE 'img:%' OR ip LIKE 'detail:%' OR ip LIKE 'quote:%' OR ip LIKE 'write:%' OR ip LIKE 'auth-visitor:%' OR ip LIKE 'auth-email:%') " +
         "AND updated_at < now() - make_interval(days => $1::int) RETURNING 1",
       [BUCKET_RETENTION_DAYS],
     )) as unknown[];
@@ -57,6 +73,8 @@ export default async function handler(req: CronRequest, res: CronResponse) {
         "WHERE day < (now() AT TIME ZONE 'UTC')::date - make_interval(months => $1::int) RETURNING 1",
       [USAGE_RETENTION_MONTHS],
     )) as unknown[];
+
+    const signIns = await pruneSignIns(sql);
 
     Sentry.captureCheckIn(
       { checkInId: checkInId, monitorSlug: MONITOR_SLUG, status: "ok" },
@@ -69,6 +87,7 @@ export default async function handler(req: CronRequest, res: CronResponse) {
       events: events.length,
       buckets: buckets.length,
       usage: usage.length,
+      signIns,
     });
   } catch (err) {
     Sentry.captureCheckIn(
