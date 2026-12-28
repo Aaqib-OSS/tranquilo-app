@@ -310,6 +310,9 @@ export const en = {
     "Check your email for a sign-in link. It works once, for 15 minutes.",
   "account.signIn.limited":
     "Too many sign-in emails just now. Please try again later.",
+  "account.confirm.title": "Finish signing in",
+  "account.confirm.body": "Sign in to Tranquilo on this device?",
+  "account.confirm.submit": "Sign in",
   "account.signedIn.as": "Signed in as {email}.",
   "account.signOut": "Sign out",
   "account.toast.signedIn": "You're signed in",

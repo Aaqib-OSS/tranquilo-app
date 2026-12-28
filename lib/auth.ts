@@ -14,7 +14,8 @@ import { visitorKey } from "./visitor-hash.ts";
 export const SESSION_COOKIE = "tq_session";
 const TOKEN_BYTES = 32;
 const EMAIL_KEY_LABEL = "auth-email-v1";
-const EMAIL_TIMEOUT_MS = 8000;
+// Must stay under [auth].request_min_ms.
+const EMAIL_TIMEOUT_MS = 2500;
 
 export interface SessionUser {
   userId: number;
@@ -37,6 +38,8 @@ function authConfig() {
     invite_only: boolean;
     site_origin: string;
     link_ttl_minutes: number;
+    request_min_ms: number;
+    resend_cooldown_seconds: number;
     session_ttl_days: number;
   };
 }
@@ -47,6 +50,10 @@ export function authEnabled(): boolean {
 
 export function inviteOnly(): boolean {
   return authConfig().invite_only === true;
+}
+
+export function requestMinMs(): number {
+  return authConfig().request_min_ms;
 }
 
 export async function canSignIn(
@@ -88,6 +95,27 @@ export async function createLoginLink(
     [hashToken(token), normalizeEmail(email), authConfig().link_ttl_minutes],
   );
   return token;
+}
+
+export async function hasRecentLink(
+  sql: QuerySql,
+  email: string,
+): Promise<boolean> {
+  const rows = await sql.query(
+    "SELECT 1 FROM auth_links WHERE email = $1 AND used_at IS NULL " +
+      "AND created_at > now() - make_interval(secs => $2::int) LIMIT 1",
+    [normalizeEmail(email), authConfig().resend_cooldown_seconds],
+  );
+  return rows.length > 0;
+}
+
+export async function discardLoginLink(
+  sql: QuerySql,
+  token: string,
+): Promise<void> {
+  await sql.query("DELETE FROM auth_links WHERE token_hash = $1", [
+    hashToken(token),
+  ]);
 }
 
 const CONSUME_SQL =
@@ -179,10 +207,14 @@ export function signInUrl(
   return url.toString();
 }
 
-export function emailBucketKey(email: string, secret: string): string {
+export function emailBucketKey(
+  email: string,
+  secret: string,
+  visitor: string | null = null,
+): string {
   const key = createHmac("sha256", secret).update(EMAIL_KEY_LABEL).digest();
   const digest = createHmac("sha256", key)
-    .update(normalizeEmail(email))
+    .update(`${visitor ?? ""}|${normalizeEmail(email)}`)
     .digest("hex")
     .slice(0, 16);
   return `auth-email:${digest}`;
@@ -224,7 +256,7 @@ export async function authBudgetOrRespond(
     allowed =
       (!visitor ||
         (await spend(sql, `auth-visitor:${visitor}`, visitorLimits))) &&
-      (await spend(sql, emailBucketKey(email, secret), emailLimits));
+      (await spend(sql, emailBucketKey(email, secret, visitor), emailLimits));
   } catch (_err) {
     res.statusCode = 503;
     res.setHeader("Retry-After", "5");
