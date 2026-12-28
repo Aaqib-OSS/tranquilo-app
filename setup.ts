@@ -16,7 +16,10 @@ const $web = async () => {
   const cdn = new CDN(
     "aws",
     cert,
-    { webAcl: true, bucket }
+    { webAcl: true, bucket, options: {
+      // AWS managed SecurityHeadersPolicy; cloudgear needs the literal.
+      response_headers_policy: "67f7725c-6f97-4210-82d7-5512b31e9d03",
+    } }
   );
   await cdn.url();
 
