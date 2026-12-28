@@ -283,7 +283,7 @@ export async function writeRateLimitOrRespond(
   );
 }
 
-// One Gelato quote costs one token from a bucket of its own; needs a budget.
+// One Gelato quote costs one token from a bucket of its own.
 export async function quoteRateLimitOrRespond(
   sql: QuerySql | null | undefined,
   req: RequestWithHeaders,
