@@ -28,10 +28,10 @@ describe("/v/{slug} for a delisted (source withdrew it) item", () => {
   it("only runs the fallback lookup once parseSlug() actually produced a source/nativeId", () => {
     const guardLine = itemBranch
       .split("\n")
-      .find((l) => l.includes("if (parsed && client)"));
+      .find((l) => l.includes("if (parsed && reader)"));
     expect(
       guardLine,
-      "fallback lookup should be guarded on parsed && client",
+      "fallback lookup should be guarded on parsed && reader",
     ).toBeTruthy();
   });
 

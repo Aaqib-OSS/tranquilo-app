@@ -27,6 +27,7 @@ import {
 import { servedExternalIds, servedSourceMeta } from "../lib/captured-facts.ts";
 import { TRANQUILO_CONFIG } from "../lib/config.generated.ts";
 import { signCursor, verifyCursor } from "../lib/cursor-signature.ts";
+import { getReadSql } from "../lib/db-read.ts";
 import { getSql } from "../lib/db.ts";
 import { quotePrint } from "../lib/gelato-quote.ts";
 import { getHeroPool } from "../lib/hero-items.ts";
@@ -1054,6 +1055,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.json({ error: "Catalogue isn't configured yet" });
     return;
   }
+  const reader = getReadSql() ?? client;
 
   const params: QueryParams = req.query || {};
   const shape = scalar(params.shape);
@@ -1117,7 +1119,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // and a lazy detail shape (fetched only when opened).
   if (shape === "storylines") {
     try {
-      const index = await getStorylineIndex(client);
+      const index = await getStorylineIndex(reader);
       res.setHeader("Cache-Control", EDGE_LONG_CACHE);
       res.json(index);
     } catch (err) {
@@ -1130,13 +1132,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   if (shape === "storyline") {
     try {
-      const storyline = await getStoryline(client, scalar(params.id));
+      const storyline = await getStoryline(reader, scalar(params.id));
       if (!storyline) {
         res.statusCode = 404;
         res.json({ error: "No such storyline" });
         return;
       }
-      if (locale) await translateStoryline(client, storyline, locale);
+      if (locale) await translateStoryline(reader, storyline, locale);
       res.setHeader("Cache-Control", "public, max-age=60, s-maxage=300");
       res.json(storyline);
     } catch (err) {
@@ -1150,7 +1152,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (shape === "set_of_works") {
     try {
-      const setOfWorksIndex = await getSetOfWorksIndex(client);
+      const setOfWorksIndex = await getSetOfWorksIndex(reader);
       res.setHeader("Cache-Control", EDGE_LONG_CACHE);
       res.json(setOfWorksIndex);
     } catch (err) {
@@ -1163,7 +1165,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   if (shape === "set_of_work") {
     try {
-      const setOfWork = await getSetOfWork(client, scalar(params.id));
+      const setOfWork = await getSetOfWork(reader, scalar(params.id));
       if (!setOfWork) {
         res.statusCode = 404;
         res.json({ error: "No such set of works" });
@@ -1184,8 +1186,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // at feed-init time (see app.ts's init Promise.all()).
   if (shape === "shelves") {
     try {
-      const shelves = await getShelves(client);
-      if (locale) await translateShelves(client, shelves, locale);
+      const shelves = await getShelves(reader);
+      if (locale) await translateShelves(reader, shelves, locale);
       res.setHeader("Cache-Control", EDGE_LONG_CACHE);
       res.json(shelves);
     } catch (err) {
@@ -1198,7 +1200,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   if (shape === "music") {
     try {
-      const buckets = await getMusicBuckets(client);
+      const buckets = await getMusicBuckets(reader);
       res.setHeader("Cache-Control", EDGE_LONG_CACHE);
       res.json(buckets);
     } catch (err) {
@@ -1211,7 +1213,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   if (shape === "heroes") {
     try {
-      const heroes = await getHeroPool(client);
+      const heroes = await getHeroPool(reader);
       res.setHeader("Cache-Control", EDGE_LONG_CACHE);
       res.json(heroes);
     } catch (err) {
@@ -1227,7 +1229,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const query = buildQuery(params, {
       storylineKeys:
         scalar(params.has_storyline) === "1"
-          ? await getVisibleStorylineKeys(client)
+          ? await getVisibleStorylineKeys(reader)
           : undefined,
     });
 
@@ -1261,7 +1263,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (limited) return;
 
-    const rows = await client.query(query.text, query.params);
+    const rows = await reader.query(query.text, query.params);
 
     res.setHeader(
       "Cache-Control",
@@ -1294,7 +1296,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // summing anything with alternates (e.g. region) would over-count.
       const total = pools.categories.reduce((a, c) => a + c.count, 0);
       const translation = wantsCoverage
-        ? await loadCoverage(client, locale as string)
+        ? await loadCoverage(reader, locale as string)
         : undefined;
       res.json({ ...pools, total, ...(translation && { translation }) });
       return;
@@ -1355,7 +1357,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         nextCursor = null;
       }
       const items = itemRows.map(serializeManifestRow);
-      if (locale) await translateItems(client, itemRows, items, locale);
+      if (locale) await translateItems(reader, itemRows, items, locale);
       res.json({
         items: items,
         next_cursor: nextCursor,
@@ -1370,13 +1372,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return;
       }
       const curated = itemRows.map(serializeCuratedText);
-      if (locale) await translateItems(client, itemRows, curated, locale);
+      if (locale) await translateItems(reader, itemRows, curated, locale);
       res.json({ item: curated[0] });
       return;
     }
 
     let items: Record<string, unknown>[] = itemRows.map(serializeRow);
-    if (locale) await translateItems(client, itemRows, items, locale);
+    if (locale) await translateItems(reader, itemRows, items, locale);
     if (keyAuth) {
       items = items.map((item, i) => ({
         ...item,

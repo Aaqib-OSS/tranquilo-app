@@ -8,6 +8,7 @@
 // Postgres and change without a deploy.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { CATEGORY_PAGES } from "../lib/category-pages.ts";
+import { getReadSql } from "../lib/db-read.ts";
 import { getSql } from "../lib/db.ts";
 import { pageRateLimitOrRespond } from "../lib/items-rate-limit.ts";
 import { getOrigin } from "../lib/request-origin.ts";
@@ -50,16 +51,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (await pageRateLimitOrRespond(client, req, res, "sitemap")) return;
+  const reader = getReadSql() ?? client;
 
   try {
     const [allShelves, storylines] = await Promise.all([
-      getShelves(client),
-      getStorylineIndex(client),
+      getShelves(reader),
+      getStorylineIndex(reader),
     ]);
     const shareable = allShelves.filter(isShareableShelf);
     const counts = await Promise.all(
       shareable.map(
-        async (shelf) => (await getShelfPreview(client, shelf)).count,
+        async (shelf) => (await getShelfPreview(reader, shelf)).count,
       ),
     );
     const shelves = shareable.filter((_, i) => counts[i] > 0);

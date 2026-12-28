@@ -15,6 +15,7 @@ import path from "node:path";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { categoryFromPageSlug } from "../../lib/category-pages.ts";
 import type { Sql } from "../../lib/db.ts";
+import { getReadSql } from "../../lib/db-read.ts";
 import { getSql } from "../../lib/db.ts";
 import { escapeHtml } from "../../lib/html-escape.ts";
 import { institutionName } from "../../lib/institution-names.ts";
@@ -393,21 +394,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return sendCategoryPage(res, origin, slug);
   const client = getSql();
   if (await pageRateLimitOrRespond(client, req, res, "share")) return;
+  const reader = getReadSql();
 
   const storylineId = parseStorylineSlug(slug);
   if (storylineId)
-    return sendStorylinePage(client, res, origin, slug, storylineId);
+    return sendStorylinePage(reader, res, origin, slug, storylineId);
 
   const shelfKey = parseShelfSlug(slug);
-  if (shelfKey) return sendShelfPage(client, res, origin, shelfKey);
+  if (shelfKey) return sendShelfPage(reader, res, origin, shelfKey);
 
   const parsed = parseSlug(slug);
   let item: ItemRow | null = null;
   let fallbackUrl: string | null;
 
-  if (parsed && client) {
+  if (parsed && reader) {
     try {
-      const rows = (await client.query(
+      const rows = (await reader.query(
         // Excludes withdrawn/quarantined rows -- that's the whole point
         // of quarantining an item.
         `SELECT * FROM items WHERE source = $1 AND native_id = $2 ${LIVE_ITEMS_AND} LIMIT 1`,
@@ -434,9 +436,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // run on our origin via renderPage's location.replace(), so it's
     // treated as absent.
     fallbackUrl = null;
-    if (parsed && client) {
+    if (parsed && reader) {
       try {
-        const hiddenRows = (await client.query(
+        const hiddenRows = (await reader.query(
           `SELECT url FROM items WHERE source = $1 AND native_id = $2 AND review_status = 'delisted' LIMIT 1`,
           [parsed.source, parsed.nativeId],
         )) as { url: unknown }[];

@@ -268,6 +268,7 @@ check a POST route too: it goes through the site CDN to the API CDN, so the call
 * The API bundles `dist/index.html` when you run `generate`, and `cloudgear:site` keeps old hashed assets so those pages keep working until the next `generate` and `apply`. Prune `assets/` by hand after that.
 * Known gaps to check before cutover: Cloudgear's fixed 10 second Lambda timeout against the longest cron job (a retry could run a job again), the `vercel.json` security headers (CSP, nosniff, Referrer-Policy), which are not on the CDN, and HEAD on routes registered for GET only.
 * Auth: the functions accept only the API CDN's signed requests (`authenticated: "iam"`). The router refuses requests without the origin secret, and every handler still authenticates itself (session, webhook signature, cron bearer). Only the two webhook functions accept unsigned calls. The cron Lambda is not behind the router and relies on its bearer.
+* Store `DATABASE_READ_URL` in SSM too. It MAY equal `DATABASE_URL`; see `sql/README.md` for the read-only role.
 * Store `CANONICAL_ORIGIN`, `RESEND_FROM_EMAIL` and `OPS_ALERT_EMAIL` in SSM with the other values (step 5); they are bound to the functions.
 * Cutover: turn off the Vercel crons in `vercel.json` when the EventBridge schedules go live, or every job runs twice.
 
