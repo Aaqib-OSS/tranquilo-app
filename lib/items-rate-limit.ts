@@ -76,7 +76,14 @@ export const ACQUIRE_SQL =
   "      * visitor_fetch_state.refill_per_sec) >= $2::real " +
   "RETURNING tokens, spent, flagged_at";
 
-type BudgetKind = "items" | "detail" | "quote" | "alert" | `write:${string}`;
+type CrawlRoute = "share" | "sitemap";
+type BudgetKind =
+  | "items"
+  | "detail"
+  | "quote"
+  | "alert"
+  | `write:${string}`
+  | `page:${CrawlRoute}`;
 
 const configured = (): Limits => TRANQUILO_CONFIG.items_visitor_rate_limit;
 const configuredDetail = (): Limits =>
@@ -281,6 +288,20 @@ export async function writeRateLimitOrRespond(
     `write:${route}`,
     requireBudget,
   );
+}
+
+// Per-IP bucket for a rendered page that crawlers read.
+export async function pageRateLimitOrRespond(
+  sql: QuerySql | null | undefined,
+  req: RequestWithHeaders,
+  res: RateLimitResponse,
+  route: CrawlRoute,
+): Promise<boolean> {
+  const limits =
+    route === "sitemap"
+      ? TRANQUILO_CONFIG.sitemap_visitor_rate_limit
+      : TRANQUILO_CONFIG.page_visitor_rate_limit;
+  return rateLimitOrRespond(sql, req, res, 1, limits, `page:${route}`);
 }
 
 // One Gelato quote costs one token from a bucket of its own.

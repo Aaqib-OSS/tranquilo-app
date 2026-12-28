@@ -37,6 +37,12 @@ function wordingFor(kind: string): BucketWording {
     return { endpoint: "/api/items item-detail", where: inFirewallView };
   if (kind === "quote")
     return { endpoint: "/api/items print-quote", where: inFirewallView };
+  if (kind.startsWith("page:"))
+    return {
+      endpoint: `'${kind.slice("page:".length)}' page`,
+      where:
+        "find the IPs in the Vercel firewall traffic view filtered to that page",
+    };
   if (kind.startsWith("write:"))
     return {
       endpoint: `'${kind.slice("write:".length)}' write endpoint`,
