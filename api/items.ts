@@ -27,8 +27,8 @@ import {
 import { servedExternalIds, servedSourceMeta } from "../lib/captured-facts.ts";
 import { TRANQUILO_CONFIG } from "../lib/config.generated.ts";
 import { signCursor, verifyCursor } from "../lib/cursor-signature.ts";
-import { getReadSql } from "../lib/db-read.ts";
 import { getSql } from "../lib/db.ts";
+import { getReadSql } from "../lib/db-read.ts";
 import { quotePrint } from "../lib/gelato-quote.ts";
 import { getHeroPool } from "../lib/hero-items.ts";
 import { FACETS, facetClauses } from "../lib/item-facets.ts";

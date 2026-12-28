@@ -8,8 +8,8 @@
 // Postgres and change without a deploy.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { CATEGORY_PAGES } from "../lib/category-pages.ts";
-import { getReadSql } from "../lib/db-read.ts";
 import { getSql } from "../lib/db.ts";
+import { getReadSql } from "../lib/db-read.ts";
 import { pageRateLimitOrRespond } from "../lib/items-rate-limit.ts";
 import { getOrigin } from "../lib/request-origin.ts";
 import { reportError } from "../lib/sentry.ts";
