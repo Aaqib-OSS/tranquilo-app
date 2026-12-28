@@ -159,14 +159,7 @@ describe("setup.ts routes", () => {
     ["items", [...NOTIFY, "GELATO_KEY"]],
     [
       "images",
-      [
-        "BLOB_READ_WRITE_TOKEN",
-        "IMG_CDN_BASE_URL",
-        "S3_ACCESS_KEY_ID",
-        "S3_BUCKET",
-        "S3_REGION",
-        "S3_SECRET_ACCESS_KEY",
-      ],
+      ["BLOB_READ_WRITE_TOKEN", "IMG_CDN_BASE_URL", "S3_BUCKET", "S3_REGION"],
     ],
     ["resendWebhook", [...NOTIFY, "RESEND_WEBHOOK_SECRET"]],
     ["patreonWebhook", ["DATABASE_URL", "PATREON_WEBHOOK_SECRET"]],
@@ -178,10 +171,16 @@ describe("setup.ts routes", () => {
     const holders = (name: string) =>
       Object.keys(secretsOf).filter((file) => secretsOf[file].includes(name));
     expect(holders("GELATO_KEY")).toEqual(["items"]);
-    expect(holders("S3_SECRET_ACCESS_KEY")).toEqual(["images"]);
+    expect(holders("S3_SECRET_ACCESS_KEY")).toEqual([]);
     expect(holders("BLOB_READ_WRITE_TOKEN")).toEqual(["images"]);
     expect(holders("PATREON_WEBHOOK_SECRET")).toEqual(["patreonWebhook"]);
     expect(holders("RESEND_WEBHOOK_SECRET")).toEqual(["resendWebhook"]);
+  });
+
+  it("give image functions a role instead of storage keys", () => {
+    expect(setup).toContain('"env.S3_USE_ROLE": "1"');
+    expect(setup.match(/policies: imageObjects/g)).toHaveLength(2);
+    expect(setup).not.toContain("S3_SECRET_ACCESS_KEY");
   });
 
   it("serve the site without an empty root object", () => {

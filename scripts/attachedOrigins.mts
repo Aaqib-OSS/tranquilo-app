@@ -103,3 +103,10 @@ export function attachApiOrigin(
   const insert = attachedApiOrigin(patterns).trimEnd().split("\n");
   return [...lines.slice(0, from), ...insert, ...lines.slice(to)].join("\n");
 }
+
+// generate escapes "${" in literals; apply expands the single-$ form.
+export function expandPolicyDomain(config: string): string {
+  const prefix = "arn:aws:s3:::cdn.prod.";
+  const ref = envRef("ENV_DOMAIN");
+  return config.replaceAll(`${prefix}$${ref}/`, () => `${prefix}${ref}/`);
+}

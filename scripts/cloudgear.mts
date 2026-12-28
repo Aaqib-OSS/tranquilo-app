@@ -7,7 +7,11 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { attachApiOrigin, SITE_API_PATTERNS } from "./attachedOrigins.mts";
+import {
+  attachApiOrigin,
+  expandPolicyDomain,
+  SITE_API_PATTERNS,
+} from "./attachedOrigins.mts";
 
 export const REQUIRED_VARS = [
   "ENV_DOMAIN",
@@ -242,7 +246,9 @@ function main(argv: string[]): number {
       const file = flag >= 0 ? argv[flag + 1] : "cloudgear.prototxt";
       writeFileSync(
         file,
-        attachApiOrigin(readFileSync(file, "utf8"), SITE_API_PATTERNS),
+        expandPolicyDomain(
+          attachApiOrigin(readFileSync(file, "utf8"), SITE_API_PATTERNS),
+        ),
       );
     } catch (error) {
       console.error((error as Error).message);
