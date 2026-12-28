@@ -74,12 +74,10 @@ jobs:
           git add CHANGELOG.md
           git commit -m "[${{ steps.bump.outputs.type }}] Update changelog for v${{ steps.bump.outputs.version }}"
 
-      - name: Push commits and tag
+      - name: Push commits
         env:
           GH_TOKEN: ${{ github.token }}
           REF_NAME: ${{ github.ref_name }}
-          VERSION: ${{ steps.bump.outputs.version }}
         run: |
           gh auth setup-git
           git push origin "HEAD:${REF_NAME}"
-          git push origin "v${VERSION}"
