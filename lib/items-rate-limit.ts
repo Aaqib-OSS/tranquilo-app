@@ -5,7 +5,7 @@
 // keyed by lib/visitor-hash.ts, never a raw IP.
 //
 // Fails open like the image budget: an unreachable database is not a reason
-// to refuse every visitor. Routes that send email require a budget instead. Responses served from the edge cache never reach
+// to refuse every visitor. Email and quote routes require a budget. Responses served from the edge cache never reach
 // this check.
 
 import { carriesBypassToken } from "./bypass-token.ts";
@@ -283,14 +283,14 @@ export async function writeRateLimitOrRespond(
   );
 }
 
-// One Gelato quote costs one token from a bucket of its own.
+// One Gelato quote costs one token from a bucket of its own; needs a budget.
 export async function quoteRateLimitOrRespond(
   sql: QuerySql | null | undefined,
   req: RequestWithHeaders,
   res: RateLimitResponse,
   limits: Limits = configuredQuote(),
 ): Promise<boolean> {
-  return rateLimitOrRespond(sql, req, res, 1, limits, "quote");
+  return rateLimitOrRespond(sql, req, res, 1, limits, "quote", true);
 }
 
 async function rateLimitOrRespond(
