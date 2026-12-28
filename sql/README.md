@@ -48,9 +48,9 @@ Not verified against real Neon.
 
 ## Read-only role
 
-`071_public_read_role.sql` creates `tranquilo_read`, which can only `SELECT` the catalogue tables. Public catalogue queries use `DATABASE_READ_URL` and fall back to `DATABASE_URL` when it is unset. To turn it on:
+`072_public_read_role.sql` creates `tranquilo_read`, which can only `SELECT` the catalogue tables. Public catalogue queries use `DATABASE_READ_URL` and fall back to `DATABASE_URL` when it is unset. To turn it on:
 
-1. Run `071_public_read_role.sql` in Neon's SQL editor.
+1. Run `072_public_read_role.sql` in Neon's SQL editor.
 2. Run `ALTER ROLE tranquilo_read LOGIN PASSWORD '<long random password>';`. The password MUST NOT be committed.
 3. Set `DATABASE_READ_URL` to the pooled connection string for that role, on a preview deployment first.
 

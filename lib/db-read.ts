@@ -1,4 +1,4 @@
-// Connection for public catalogue reads (sql/071_public_read_role.sql).
+// Connection for public catalogue reads (sql/072_public_read_role.sql).
 import { neon } from "@neondatabase/serverless";
 import { getSql, type Sql } from "./db.ts";
 
