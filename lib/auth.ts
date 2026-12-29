@@ -105,7 +105,7 @@ export async function claimEmailCooldown(
 ): Promise<boolean> {
   const seconds = authConfig().resend_cooldown_seconds;
   if (!seconds) return true;
-  return spend(sql, addressKey("auth-cooldown", email, secret), {
+  return spend(sql, addressKey("auth-email:wait", email, secret), {
     capacity: 1,
     refill_per_sec: 1 / seconds,
   });
@@ -117,7 +117,7 @@ export async function releaseEmailCooldown(
   secret: string,
 ): Promise<void> {
   await sql.query("DELETE FROM visitor_fetch_state WHERE ip = $1", [
-    addressKey("auth-cooldown", email, secret),
+    addressKey("auth-email:wait", email, secret),
   ]);
 }
 
@@ -275,7 +275,7 @@ export async function authBudgetOrRespond(
       (await spend(sql, emailBucketKey(email, secret, visitor), emailLimits)) &&
       (await spend(
         sql,
-        addressKey("auth-address", email, secret),
+        addressKey("auth-email:all", email, secret),
         TRANQUILO_CONFIG.auth_address_rate_limit,
       ));
   } catch (_err) {
