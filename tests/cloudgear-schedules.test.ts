@@ -177,14 +177,16 @@ describe("setup.ts routes", () => {
     expect(holders("RESEND_WEBHOOK_SECRET")).toEqual(["resendWebhook"]);
   });
 
+  it("serve the site without an empty root object", () => {
+    const site = setup.slice(0, setup.indexOf("const $api"));
+    expect(site).not.toContain("default_root_object");
+  });
+});
+
+describe("setup.ts storage", () => {
   it("give image functions a role instead of storage keys", () => {
     expect(setup).toContain('"env.S3_USE_ROLE": "1"');
     expect(setup.match(/policies: imageObjects/g)).toHaveLength(2);
     expect(setup).not.toContain("S3_SECRET_ACCESS_KEY");
-  });
-
-  it("serve the site without an empty root object", () => {
-    const site = setup.slice(0, setup.indexOf("const $api"));
-    expect(site).not.toContain("default_root_object");
   });
 });
