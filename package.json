@@ -10,6 +10,7 @@
     "dev": "bun x vite",
     "cloudgear": "bun run cloudgear:init && bun run cloudgear:state:bootstrap && bun run cloudgear:generate && bun run cloudgear:env -- .env.prod && bun run cloudgear:import && bun run cloudgear:policies && bun run cloudgear:plan",
     "cloudgear:state:bootstrap": "bun --env-file=.env.cloudgear scripts/cloudgear.mts state-bootstrap",
+    "cloudgear:headers": "bun --env-file=.env.cloudgear scripts/cloudgear.mts headers-policy",
     "cloudgear:site": "bun run build && bun --env-file=.env.cloudgear scripts/cloudgear.mts site-deploy",
     "cloudgear:state": "bun --env-file=.env.cloudgear scripts/cloudgear.mts state",
     "cloudgear:policies": "bun --env-file=.env.cloudgear scripts/cloudgear.mts import --all --write-policies policies/",
