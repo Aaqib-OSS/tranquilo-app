@@ -148,6 +148,9 @@ test("Accounts: the emailed link signs in and moves browser saves over", async (
   await previewAccounts(page, [saved, "met:not-in-catalogue"]);
   await gotoFeed(page, `?signin=${GOOD_TOKEN}`);
 
+  await expect(page.locator("#accountConfirmBtn")).toBeVisible();
+  expect(api.requests.map((r) => r.action)).not.toContain("auth:verify");
+  await page.locator("#accountConfirmBtn").click();
   await expect(page.locator("#collectionToggle")).toBeHidden();
   await expect(page.locator("#accountToggle")).not.toHaveClass(/active/);
   // The one-time token must not survive in the address bar or history.
@@ -169,12 +172,27 @@ test("Accounts: the emailed link signs in and moves browser saves over", async (
   );
 });
 
+test("Accounts: dismissing the confirmation stays signed out", async ({
+  page,
+}) => {
+  const api = await fakeAccountApi(page);
+  await previewAccounts(page);
+  await gotoFeed(page, `?signin=${GOOD_TOKEN}`);
+  await page.locator("#accountDialog [data-account-close]").click();
+  await expect(page.locator("#collectionToggle")).toBeVisible();
+  await expect
+    .poll(() => api.requests.map((r) => r.action))
+    .toContain("auth:session");
+  expect(api.requests.map((r) => r.action)).not.toContain("auth:verify");
+});
+
 test("Accounts: a used or expired link says so and stays signed out", async ({
   page,
 }) => {
   await fakeAccountApi(page);
   await previewAccounts(page);
   await gotoFeed(page, "?signin=stale");
+  await page.locator("#accountConfirmBtn").click();
   await expect(page.locator("#toast")).toContainText("expired");
   await expect(page.locator("#collectionToggle")).toBeVisible();
   await expect(page.locator("#accountToggle")).not.toHaveClass(/active/);
@@ -292,6 +310,7 @@ test("Accounts: a sign-in link works in a browser that never saw an invite", asy
 }) => {
   await fakeAccountApi(page);
   await gotoFeed(page, `?signin=${GOOD_TOKEN}`);
+  await page.locator("#accountConfirmBtn").click();
   await expect(page.locator("#collectionToggle")).toBeHidden();
   expect(page.url()).not.toContain("signin");
 });

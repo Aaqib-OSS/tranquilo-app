@@ -129,12 +129,21 @@ invite_only = true
 public_ui = false
 site_origin = "https://tranquilo.art"
 link_ttl_minutes = 15
+# A link request answers no sooner than this.
+request_min_ms = 3000
+# A second email to one address waits this long.
+resend_cooldown_seconds = 60
 session_ttl_days = 30
 
 [auth_email_rate_limit]
-# Sign-in emails per address: 5 of burst, then one every 10 minutes. Stops
-# the form being used to flood someone's inbox.
+# Sign-in emails per visitor and address: 5 of burst, then one every 10
+# minutes.
 capacity = 5
+refill_per_sec = 0.00167
+
+[auth_address_rate_limit]
+# Sign-in emails to one address across all visitors.
+capacity = 10
 refill_per_sec = 0.00167
 
 [auth_visitor_rate_limit]
