@@ -323,6 +323,23 @@ describe("/api/auth", () => {
     expect(verified.statusCode).toBe(200);
   });
 
+  it("keeps the link when the email service errors", async () => {
+    const accept = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        await accept(url, init);
+        return new Response("{}", { status: 503 });
+      }),
+    );
+    const reply = await call("POST", "request-link", {
+      email: "mel@example.org",
+    });
+    expect(reply.statusCode).toBe(502);
+    const verified = await call("POST", "verify", { token: linkToken() });
+    expect(verified.statusCode).toBe(200);
+  });
+
   it("allows a retry at once after a refused send", async () => {
     auth.resend_cooldown_seconds = 60;
     const accept = globalThis.fetch;

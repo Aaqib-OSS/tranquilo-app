@@ -319,7 +319,8 @@ export async function sendSignInEmail(
       }),
       signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS),
     });
-    return res.ok ? "sent" : "refused";
+    if (res.ok) return "sent";
+    return res.status < 500 ? "refused" : "unknown";
   } catch (_err) {
     return "unknown";
   }
