@@ -12,6 +12,7 @@ import {
   expandPolicyDomain,
   SITE_API_PATTERNS,
 } from "./attachedOrigins.mts";
+import { headersPolicyConfig, useHeadersPolicy } from "./responseHeaders.mts";
 
 export const REQUIRED_VARS = [
   "ENV_DOMAIN",
@@ -187,11 +188,61 @@ export function deploySite(cfg: CloudgearEnv): void {
   console.log(`Uploaded dist/ to ${target}`);
 }
 
+export function putHeadersPolicy(cfg: CloudgearEnv): string {
+  const name = `site-headers-${cfg.domain.replaceAll(".", "-")}`;
+  const vercel = JSON.parse(readFileSync("vercel.json", "utf8"));
+  const config = JSON.stringify(
+    headersPolicyConfig(name, vercel.headers[0].headers),
+  );
+  const text = ["--output", "text"];
+  const id = aws(cfg, [
+    "cloudfront",
+    "list-response-headers-policies",
+    "--type",
+    "custom",
+    "--query",
+    `ResponseHeadersPolicyList.Items[?ResponseHeadersPolicy.ResponseHeadersPolicyConfig.Name=='${name}'].ResponseHeadersPolicy.Id | [0]`,
+    ...text,
+  ]);
+  const flag = "--response-headers-policy-config";
+  if (!id || id === "None") {
+    return aws(cfg, [
+      "cloudfront",
+      "create-response-headers-policy",
+      flag,
+      config,
+      "--query",
+      "ResponseHeadersPolicy.Id",
+      ...text,
+    ]);
+  }
+  const etag = aws(cfg, [
+    "cloudfront",
+    "get-response-headers-policy",
+    "--id",
+    id,
+    "--query",
+    "ETag",
+    ...text,
+  ]);
+  aws(cfg, [
+    "cloudfront",
+    "update-response-headers-policy",
+    "--id",
+    id,
+    "--if-match",
+    etag,
+    flag,
+    config,
+  ]);
+  return id;
+}
+
 function main(argv: string[]): number {
   const [command] = argv;
   if (!command) {
     console.error(
-      "usage: cloudgear.mts <state-bootstrap | site-deploy | cloudgear args…>",
+      "usage: cloudgear.mts <state-bootstrap | site-deploy | headers-policy | cloudgear args…>",
     );
     return 2;
   }
@@ -201,6 +252,10 @@ function main(argv: string[]): number {
     if (command !== "generate") assertAccount(cfg);
     if (command === "state-bootstrap") {
       bootstrapState(cfg);
+      return 0;
+    }
+    if (command === "headers-policy") {
+      console.log(`RESPONSE_HEADERS_POLICY_ID=${putHeadersPolicy(cfg)}`);
       return 0;
     }
     if (command === "site-deploy") {
@@ -246,8 +301,11 @@ function main(argv: string[]): number {
       const file = flag >= 0 ? argv[flag + 1] : "cloudgear.prototxt";
       writeFileSync(
         file,
-        expandPolicyDomain(
-          attachApiOrigin(readFileSync(file, "utf8"), SITE_API_PATTERNS),
+        useHeadersPolicy(
+          expandPolicyDomain(
+            attachApiOrigin(readFileSync(file, "utf8"), SITE_API_PATTERNS),
+          ),
+          value(process.env, "RESPONSE_HEADERS_POLICY_ID"),
         ),
       );
     } catch (error) {

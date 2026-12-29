@@ -32,7 +32,10 @@ const $web = async () => {
   const cdn = new CDN(
     "aws",
     cert,
-    { webAcl: true, bucket }
+    { webAcl: true, bucket, options: {
+      // AWS managed SecurityHeadersPolicy; cloudgear needs the literal.
+      response_headers_policy: "67f7725c-6f97-4210-82d7-5512b31e9d03",
+    } }
   );
   await cdn.url();
 
@@ -58,6 +61,7 @@ const $api = async () => {
     "VERCEL_ENV",
   ]);
   const itemsEnv = secretEnv([
+    "DATABASE_READ_URL",
     "DATABASE_URL",
     "GELATO_KEY",
     "ITEMS_CURSOR_SECRET",
@@ -93,6 +97,7 @@ const $api = async () => {
   ]);
   const imagesEnv = secretEnv([
     "BLOB_READ_WRITE_TOKEN",
+    "DATABASE_READ_URL",
     "DATABASE_URL",
     "IMG_CDN_BASE_URL",
     "ITEMS_CURSOR_SECRET",
@@ -105,7 +110,9 @@ const $api = async () => {
   ]);
   const pagesEnv = secretEnv([
     "CANONICAL_ORIGIN",
+    "DATABASE_READ_URL",
     "DATABASE_URL",
+    "ITEMS_CURSOR_SECRET",
     "ORIGIN_SECRET",
     "SENTRY_DSN",
     "SENTRY_TRACES_SAMPLE_RATE",

@@ -46,6 +46,16 @@ through the latest applies cleanly to a fresh database in order, including
 the `unaccent`/`pg_trgm` extensions and the `search_text` generated column.
 Not verified against real Neon.
 
+## Read-only role
+
+`072_public_read_role.sql` creates `tranquilo_read`, which can only `SELECT` the catalogue tables. Public catalogue queries use `DATABASE_READ_URL` and fall back to `DATABASE_URL` when it is unset. To turn it on:
+
+1. Run `072_public_read_role.sql` in Neon's SQL editor.
+2. Run `ALTER ROLE tranquilo_read LOGIN PASSWORD '<long random password>';`. The password MUST NOT be committed.
+3. Set `DATABASE_READ_URL` to the pooled connection string for that role, on a preview deployment first.
+
+A migration that adds a table read by a public catalogue query MUST grant `SELECT` on it to this role.
+
 ## Naming convention
 
 `NNN_name.sql`, zero-padded to 3 digits, in the order the migration actually

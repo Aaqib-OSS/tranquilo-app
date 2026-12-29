@@ -4,8 +4,8 @@
 //   POST logout                ends the session and clears the cookie
 //   GET  session               { user: { email } | null }
 //
-// The emailed link opens the site, which posts the token here. A link that
-// worked on GET would be spent by mail scanners that open every link.
+// The emailed link opens the site, which posts the token here after a click.
+// A link that worked on GET would be spent by mail scanners.
 // Answers 404 while [auth].enabled is false; while [auth].invite_only is
 // on, only addresses in account_invites are emailed. See lib/auth.ts.
 //
@@ -16,11 +16,16 @@ import {
   authBudgetOrRespond,
   authEnabled,
   canSignIn,
+  claimEmailCooldown,
   clearedSessionCookie,
   consumeLoginLink,
   createLoginLink,
+  discardLoginLink,
   endSession,
+  inviteOnly,
   normalizeEmail,
+  releaseEmailCooldown,
+  requestMinMs,
   resolveSession,
   sendSignInEmail,
   sessionCookie,
@@ -29,6 +34,7 @@ import {
   startSession,
 } from "./auth.ts";
 import { getSql } from "./db.ts";
+import type { QuerySql } from "./img-store.ts";
 import { isValidEmail } from "./is-valid-email.ts";
 import { reportError, reportProblem } from "./sentry.ts";
 
@@ -47,6 +53,30 @@ function isJson(req: VercelRequest): boolean {
 function fail(res: VercelResponse, status: number, error: string) {
   res.statusCode = status;
   res.json({ error });
+}
+
+// False when an email was due and could not be sent.
+async function emailSignInLink(
+  sql: QuerySql,
+  apiKey: string,
+  email: string,
+): Promise<boolean> {
+  if (!(await canSignIn(sql, email))) return true;
+  // authBudgetOrRespond has already required the secret.
+  const secret = process.env.ITEMS_CURSOR_SECRET as string;
+  if (!(await claimEmailCooldown(sql, email, secret))) return true;
+  const token = await createLoginLink(sql, email);
+  const outcome = await sendSignInEmail(apiKey, email, signInUrl(token));
+  if (outcome === "sent") return true;
+  if (outcome === "refused") {
+    await discardLoginLink(sql, token);
+    await releaseEmailCooldown(sql, email, secret);
+  }
+  await reportProblem(
+    "auth.email_failed",
+    "auth: Resend did not accept a sign-in email",
+  );
+  return false;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -107,21 +137,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return fail(res, 503, "Sign-in is unavailable");
     }
     if (await authBudgetOrRespond(sql, req, email, res)) return;
-    // Same answer as a sent link, so the form never reveals who is invited.
-    if (!(await canSignIn(sql, email))) {
-      res.statusCode = 200;
-      res.json({ ok: true });
-      return;
+    const answerAt = Date.now() + requestMinMs();
+    let sent = false;
+    try {
+      sent = await emailSignInLink(sql, apiKey, email);
+    } catch (err) {
+      if (!inviteOnly()) throw err;
+      console.error("auth: unexpected error", err);
+      await reportError(err);
     }
-
-    const token = await createLoginLink(sql, email);
-    if (!(await sendSignInEmail(apiKey, email, signInUrl(token)))) {
-      await reportProblem(
-        "auth.email_failed",
-        "auth: Resend did not accept a sign-in email",
-      );
+    await new Promise((done) => setTimeout(done, answerAt - Date.now()));
+    // Invite-only answers stay uniform.
+    if (!sent && !inviteOnly())
       return fail(res, 502, "Couldn't send the email right now");
-    }
     res.statusCode = 200;
     res.json({ ok: true });
   } catch (err) {

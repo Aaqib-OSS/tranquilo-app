@@ -69,6 +69,7 @@ import type { Storyline, StorylineIndexEntry } from "./types/Storyline";
 import "./components/TranquiloSupportStrip";
 import "./components/TranquiloNewsletterModal";
 import {
+  confirmSignIn,
   onSignedInOpen,
   setAccountSignedIn,
 } from "./components/TranquiloAccountModal";
@@ -922,7 +923,7 @@ class TranquiloApp {
     async function startAccount() {
       onSignedInOpen(() => showCollectionView());
       let email: string | null;
-      if (signInToken) {
+      if (signInToken && (await confirmSignIn())) {
         email = await verifySignIn(signInToken);
         showToast(
           t(email ? "account.toast.signedIn" : "account.toast.linkExpired"),

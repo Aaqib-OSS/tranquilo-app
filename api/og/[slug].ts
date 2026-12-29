@@ -15,6 +15,7 @@ import {
   categoryFromPageSlug,
 } from "../../lib/category-pages.ts";
 import { getSql } from "../../lib/db.ts";
+import { getReadSql } from "../../lib/db-read.ts";
 import {
   fetchOriginOnce,
   fetchStoredCopy,
@@ -542,10 +543,11 @@ export { cardImageDataUri, fetchImageDataUri };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
-    const client = getSql();
+    const limiter = getSql();
     // Same per-IP budget as the image proxy, checked before the Satori
     // render (the most CPU this route ever spends).
-    if (await rateLimitOrRespond(client, req, res)) return;
+    if (await rateLimitOrRespond(limiter, req, res)) return;
+    const client = getReadSql();
 
     const { ImageResponse } = await import("@vercel/og");
 

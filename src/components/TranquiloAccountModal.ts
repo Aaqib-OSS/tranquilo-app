@@ -11,6 +11,7 @@ function dialogHtml(): string {
   return `<div class="support-dialog-inner" role="document">
 <button type="button" class="support-dialog-close" data-account-close aria-label="${tHtml("account.close")}">&times;</button>
 <h2 id="accountDialogTitle" class="support-dialog-title">${tHtml("account.signIn.title")}</h2>
+<div id="accountRequest">
 <p class="support-dialog-body">${tHtml("account.signIn.body")}</p>
 <form class="mkt-form" id="accountForm" novalidate>
 <div class="field" data-field="accountEmail">
@@ -22,6 +23,11 @@ function dialogHtml(): string {
 <p class="submit-error-msg" id="accountErrorMsg"></p>
 </form>
 <p class="form-note" id="accountSent" style="display:none;">${tHtml("account.signIn.sent")}</p>
+</div>
+<div id="accountConfirm" style="display:none;">
+<p class="support-dialog-body">${tHtml("account.confirm.body")}</p>
+<button class="btn-primary block" type="button" id="accountConfirmBtn">${tHtml("account.confirm.submit")}</button>
+</div>
 </div>`;
 }
 
@@ -29,6 +35,7 @@ let dialog: HTMLDivElement | null = null;
 let lastFocused: Element | null = null;
 let signedIn = false;
 let signedInOpenHandler: () => void = () => {};
+let settleConfirm: ((confirmed: boolean) => void) | null = null;
 
 function el<T extends HTMLElement>(id: string): T {
   return dialog?.querySelector(`#${id}`) as T;
@@ -85,19 +92,53 @@ function ensureDialog(): HTMLDivElement {
   const closeBtn = dialog.querySelector("[data-account-close]");
   if (closeBtn) on(closeBtn, closeAccountDialog);
   wireForm(el<HTMLFormElement>("accountForm"));
+  on(el<HTMLButtonElement>("accountConfirmBtn"), () => {
+    endConfirm(true);
+    closeAccountDialog();
+  });
   return dialog;
+}
+
+function endConfirm(confirmed: boolean): void {
+  settleConfirm?.(confirmed);
+  settleConfirm = null;
+}
+
+function showView(confirming: boolean): void {
+  el<HTMLElement>("accountRequest").style.display = confirming ? "none" : "";
+  el<HTMLElement>("accountConfirm").style.display = confirming ? "" : "none";
+  el<HTMLElement>("accountDialogTitle").textContent = t(
+    confirming ? "account.confirm.title" : "account.signIn.title",
+  );
+}
+
+function showDialog(d: HTMLDivElement): void {
+  lastFocused = document.activeElement;
+  d.classList.add("open");
+  d.setAttribute("aria-hidden", "false");
 }
 
 export function openAccountDialog(): void {
   const d = ensureDialog();
-  lastFocused = document.activeElement;
-  d.classList.add("open");
-  d.setAttribute("aria-hidden", "false");
+  showView(false);
+  showDialog(d);
   el<HTMLElement>("accountEmail")?.focus();
+}
+
+// Resolves true only when the visitor presses the button.
+export function confirmSignIn(): Promise<boolean> {
+  const d = ensureDialog();
+  showView(true);
+  showDialog(d);
+  el<HTMLElement>("accountConfirmBtn")?.focus();
+  return new Promise((resolve) => {
+    settleConfirm = resolve;
+  });
 }
 
 export function closeAccountDialog(): void {
   if (!dialog) return;
+  endConfirm(false);
   dialog.classList.remove("open");
   dialog.setAttribute("aria-hidden", "true");
   if (lastFocused instanceof HTMLElement) lastFocused.focus();
