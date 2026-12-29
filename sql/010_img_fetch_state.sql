@@ -68,7 +68,10 @@ UPDATE source_fetch_state
 -- (ImgProxyDegraded) on any source with no row, shedding every request to
 -- the visitor instead of fetching server-side.
 INSERT INTO source_fetch_state (source, tokens, capacity, refill_per_sec, hold_reason)
-VALUES ('npm', 30, 30, 0.5, NULL)
+VALUES ('npm', 30, 30, 0.5, NULL), ('aic', 30, 30, 0.5, NULL),
+       ('wellcome', 30, 30, 0.5, NULL), ('nga', 30, 30, 0.5, NULL),
+       ('tepapa', 30, 30, 0.5, NULL), ('tainacan', 30, 30, 0.5, NULL),
+       ('walters', 30, 30, 0.5, NULL), ('mia', 30, 30, 0.5, NULL)
 ON CONFLICT (source) DO NOTHING;
 
 -- ---------------------------------------------------------------------------

@@ -17,7 +17,6 @@ import healthCheck from "../../lib/cron/health-check.ts";
 import pruneVisitorData from "../../lib/cron/prune-visitor-data.ts";
 import restoreDrillReminder from "../../lib/cron/restore-drill-reminder.ts";
 import vercelDeploymentCleanup from "../../lib/cron/vercel-deployment-cleanup.ts";
-import warmImageCache from "../../lib/cron/warm-image-cache.ts";
 import { isCronAuthorized } from "../../lib/cron-auth.ts";
 import type { CronRequest, CronResponse } from "../../lib/cron-types.ts";
 
@@ -29,10 +28,6 @@ const REAL_JOBS: Record<string, CronJob> = {
   "prune-visitor-data": pruneVisitorData,
   "restore-drill-reminder": restoreDrillReminder,
   "vercel-deployment-cleanup": vercelDeploymentCleanup,
-  // Reachable by hand but not in vercel.json's `crons` -- a rare-backfill
-  // job now, not a standing schedule; scripts/warm_image_cache.mts is
-  // the CLI for that.
-  "warm-image-cache": warmImageCache,
 };
 
 async function handler(

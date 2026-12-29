@@ -15,7 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CRON = path.join(__dirname, "../lib/cron");
 const crons = readdirSync(CRON).filter((f) => f.endsWith(".ts"));
 // Sentry cron monitors are a billed quota; these jobs deliberately have none.
-const UNMONITORED = ["restore-drill-reminder.ts", "warm-image-cache.ts"];
+const UNMONITORED = ["restore-drill-reminder.ts"];
 const monitored = crons.filter((f) => !UNMONITORED.includes(f));
 
 describe("cron check-ins actually reach Sentry", () => {

@@ -110,7 +110,6 @@ describe("api/cron/index.js dispatcher", () => {
       "prune-visitor-data",
       "restore-drill-reminder",
       "vercel-deployment-cleanup",
-      "warm-image-cache",
     ]);
     for (const fn of Object.values(dispatcherModule.REAL_JOBS)) {
       expect(typeof fn).toBe("function");

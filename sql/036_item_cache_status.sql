@@ -9,18 +9,16 @@
 -- actual decision rather than just a cache-miss outcome.
 --
 -- A VIEW rather than a column on `items`: a column would need writing on
--- every ingest, every warming pass, and every visitor-triggered cache
--- write -- three call sites that would have to agree forever, or drift the
--- way scripts/warm_image_cache.mts's own review_status filter just did. A
--- view reads img_cache_entries live, so nothing can go stale, and it's
+-- every ingest and every visitor-triggered cache write -- call sites that
+-- would have to agree forever, or drift. A view reads img_cache_entries live, so nothing can go stale, and it's
 -- free: a plain (non-materialized) view stores only the query definition.
 --
 -- Both tiers, with BLOB-only called out separately: object_key IS NULL
 -- with bytes IS NOT NULL means "cached, but in Blob" -- one of the ~1,221
 -- legacy pre-S3 objects the migration is still moving off. Worth
 -- distinguishing from "not cached at all" since only one of the two needs
--- a re-fetch to fix, and knowing which is the difference between a
--- migration script and a warming pass.
+-- a re-fetch to fix. Display tier is cached at ingest, so an uncached
+-- display image is an ingestion failure.
 CREATE OR REPLACE VIEW item_cache_status AS
 SELECT
   i.source,
@@ -50,7 +48,7 @@ LEFT JOIN img_cache_entries l
 --     FROM item_cache_status
 --    WHERE review_status NOT IN ('quarantined', 'rejected', 'delisted');
 --
---   -- coldest still-uncached items, for a manual warming pass:
+--   -- live items whose ingest-time display cache failed:
 --   SELECT source, native_id, title FROM item_cache_status
 --    WHERE NOT display_cached AND NOT display_blob_only
 --    ORDER BY source, native_id LIMIT 20;
