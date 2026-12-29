@@ -141,6 +141,11 @@ session_ttl_days = 30
 capacity = 5
 refill_per_sec = 0.00167
 
+[auth_address_rate_limit]
+# Sign-in emails to one address across all visitors.
+capacity = 10
+refill_per_sec = 0.00167
+
 [auth_visitor_rate_limit]
 # Sign-in emails per visitor across all addresses: 20 of burst, then one a
 # minute.

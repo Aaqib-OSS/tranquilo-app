@@ -275,6 +275,68 @@ describe("/api/auth", () => {
     expect((await ask("203.0.113.2")).statusCode).toBe(200);
   });
 
+  it("sends one email when requests for an address arrive together", async () => {
+    auth.resend_cooldown_seconds = 60;
+    await Promise.all(
+      Array.from({ length: 4 }, (_, i) =>
+        call(
+          "POST",
+          "request-link",
+          { email: "mel@example.org" },
+          { "x-forwarded-for": `203.0.113.${i + 1}` },
+        ),
+      ),
+    );
+    expect(sentEmails).toHaveLength(1);
+  });
+
+  it("caps emails to one address across visitors", async () => {
+    const { capacity } = TRANQUILO_CONFIG.auth_address_rate_limit;
+    const statuses: number[] = [];
+    for (let i = 0; i <= capacity; i++) {
+      const reply = await call(
+        "POST",
+        "request-link",
+        { email: "mel@example.org" },
+        { "x-forwarded-for": `203.0.113.${i + 1}` },
+      );
+      statuses.push(reply.statusCode);
+    }
+    expect(statuses.at(-1)).toBe(429);
+    expect(sentEmails).toHaveLength(capacity);
+  });
+
+  it("keeps the link when the send times out", async () => {
+    auth.resend_cooldown_seconds = 60;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        sentEmails.push(JSON.parse(String(init.body)));
+        throw new DOMException("timed out", "TimeoutError");
+      }),
+    );
+    const reply = await call("POST", "request-link", {
+      email: "mel@example.org",
+    });
+    expect(reply.statusCode).toBe(502);
+    const verified = await call("POST", "verify", { token: linkToken() });
+    expect(verified.statusCode).toBe(200);
+  });
+
+  it("allows a retry at once after a refused send", async () => {
+    auth.resend_cooldown_seconds = 60;
+    const accept = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 422 })),
+    );
+    await call("POST", "request-link", { email: "mel@example.org" });
+    expect(await db.sql.query("SELECT 1 FROM auth_links")).toEqual([]);
+    vi.stubGlobal("fetch", accept);
+    await call("POST", "request-link", { email: "mel@example.org" });
+    expect(sentEmails).toHaveLength(1);
+  });
+
   describe("while invite-only", () => {
     beforeEach(async () => {
       auth.invite_only = true;

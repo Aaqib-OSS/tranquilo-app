@@ -97,16 +97,28 @@ export async function createLoginLink(
   return token;
 }
 
-export async function hasRecentLink(
+// False while an earlier email to this address is still recent.
+export async function claimEmailCooldown(
   sql: QuerySql,
   email: string,
+  secret: string,
 ): Promise<boolean> {
-  const rows = await sql.query(
-    "SELECT 1 FROM auth_links WHERE email = $1 AND used_at IS NULL " +
-      "AND created_at > now() - make_interval(secs => $2::int) LIMIT 1",
-    [normalizeEmail(email), authConfig().resend_cooldown_seconds],
-  );
-  return rows.length > 0;
+  const seconds = authConfig().resend_cooldown_seconds;
+  if (!seconds) return true;
+  return spend(sql, addressKey("auth-cooldown", email, secret), {
+    capacity: 1,
+    refill_per_sec: 1 / seconds,
+  });
+}
+
+export async function releaseEmailCooldown(
+  sql: QuerySql,
+  email: string,
+  secret: string,
+): Promise<void> {
+  await sql.query("DELETE FROM visitor_fetch_state WHERE ip = $1", [
+    addressKey("auth-cooldown", email, secret),
+  ]);
 }
 
 export async function discardLoginLink(
@@ -207,17 +219,21 @@ export function signInUrl(
   return url.toString();
 }
 
+function digest(value: string, secret: string): string {
+  const key = createHmac("sha256", secret).update(EMAIL_KEY_LABEL).digest();
+  return createHmac("sha256", key).update(value).digest("hex").slice(0, 16);
+}
+
+function addressKey(prefix: string, email: string, secret: string): string {
+  return `${prefix}:${digest(normalizeEmail(email), secret)}`;
+}
+
 export function emailBucketKey(
   email: string,
   secret: string,
   visitor: string | null = null,
 ): string {
-  const key = createHmac("sha256", secret).update(EMAIL_KEY_LABEL).digest();
-  const digest = createHmac("sha256", key)
-    .update(`${visitor ?? ""}|${normalizeEmail(email)}`)
-    .digest("hex")
-    .slice(0, 16);
-  return `auth-email:${digest}`;
+  return `auth-email:${digest(`${visitor ?? ""}|${normalizeEmail(email)}`, secret)}`;
 }
 
 async function spend(
@@ -256,7 +272,12 @@ export async function authBudgetOrRespond(
     allowed =
       (!visitor ||
         (await spend(sql, `auth-visitor:${visitor}`, visitorLimits))) &&
-      (await spend(sql, emailBucketKey(email, secret, visitor), emailLimits));
+      (await spend(sql, emailBucketKey(email, secret, visitor), emailLimits)) &&
+      (await spend(
+        sql,
+        addressKey("auth-address", email, secret),
+        TRANQUILO_CONFIG.auth_address_rate_limit,
+      ));
   } catch (_err) {
     res.statusCode = 503;
     res.setHeader("Retry-After", "5");
@@ -271,11 +292,12 @@ export async function authBudgetOrRespond(
   return true;
 }
 
+// "unknown": Resend may still deliver it.
 export async function sendSignInEmail(
   apiKey: string,
   to: string,
   url: string,
-): Promise<boolean> {
+): Promise<"sent" | "refused" | "unknown"> {
   const from =
     process.env.RESEND_FROM_EMAIL || "Tranquilo <onboarding@resend.dev>";
   const minutes = authConfig().link_ttl_minutes;
@@ -297,8 +319,8 @@ export async function sendSignInEmail(
       }),
       signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS),
     });
-    return res.ok;
+    return res.ok ? "sent" : "refused";
   } catch (_err) {
-    return false;
+    return "unknown";
   }
 }

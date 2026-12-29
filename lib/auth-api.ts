@@ -16,14 +16,15 @@ import {
   authBudgetOrRespond,
   authEnabled,
   canSignIn,
+  claimEmailCooldown,
   clearedSessionCookie,
   consumeLoginLink,
   createLoginLink,
   discardLoginLink,
   endSession,
-  hasRecentLink,
   inviteOnly,
   normalizeEmail,
+  releaseEmailCooldown,
   requestMinMs,
   resolveSession,
   sendSignInEmail,
@@ -61,10 +62,16 @@ async function emailSignInLink(
   email: string,
 ): Promise<boolean> {
   if (!(await canSignIn(sql, email))) return true;
-  if (await hasRecentLink(sql, email)) return true;
+  // authBudgetOrRespond has already required the secret.
+  const secret = process.env.ITEMS_CURSOR_SECRET as string;
+  if (!(await claimEmailCooldown(sql, email, secret))) return true;
   const token = await createLoginLink(sql, email);
-  if (await sendSignInEmail(apiKey, email, signInUrl(token))) return true;
-  await discardLoginLink(sql, token);
+  const outcome = await sendSignInEmail(apiKey, email, signInUrl(token));
+  if (outcome === "sent") return true;
+  if (outcome === "refused") {
+    await discardLoginLink(sql, token);
+    await releaseEmailCooldown(sql, email, secret);
+  }
   await reportProblem(
     "auth.email_failed",
     "auth: Resend did not accept a sign-in email",
