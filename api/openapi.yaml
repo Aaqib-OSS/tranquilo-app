@@ -30,7 +30,7 @@ info:
     between announcement and removal MUST be at least 90 days. The previous
     major version MUST keep working for at least 90 days after its successor
     is released. Each deprecation and removal is recorded in CHANGELOG.md.
-  version: "1.0.0"
+  version: "2.0.0"
   license:
     name: Private. Terms are provided with API access.
 servers:
