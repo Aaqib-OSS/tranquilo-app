@@ -45,6 +45,7 @@ const $api = async () => {
     "VERCEL_ENV",
   ]);
   const itemsEnv = secretEnv([
+    "DATABASE_READ_URL",
     "DATABASE_URL",
     "GELATO_KEY",
     "ITEMS_CURSOR_SECRET",
@@ -80,6 +81,7 @@ const $api = async () => {
   ]);
   const imagesEnv = secretEnv([
     "BLOB_READ_WRITE_TOKEN",
+    "DATABASE_READ_URL",
     "DATABASE_URL",
     "IMG_CDN_BASE_URL",
     "ITEMS_CURSOR_SECRET",
@@ -94,6 +96,7 @@ const $api = async () => {
   ]);
   const pagesEnv = secretEnv([
     "CANONICAL_ORIGIN",
+    "DATABASE_READ_URL",
     "DATABASE_URL",
     "ITEMS_CURSOR_SECRET",
     "ORIGIN_SECRET",
