@@ -391,7 +391,7 @@ describe("/api/auth", () => {
     it("answers the same when the email fails to send", async () => {
       vi.stubGlobal(
         "fetch",
-        vi.fn(async () => new Response("nope", { status: 500 })),
+        vi.fn(async () => new Response("nope", { status: 422 })),
       );
       const reply = await call("POST", "request-link", {
         email: "mel@example.org",
