@@ -1,5 +1,5 @@
-// The one hardened fetch of an institution's image origin, shared by the
-// image proxy (api/img) and the cache-warming jobs (lib/img-warm.ts).
+// The one hardened fetch of an institution's image origin, used by the
+// image proxy (api/img).
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import sharp from "sharp";

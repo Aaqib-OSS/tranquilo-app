@@ -405,7 +405,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // image reaches the visitor, it just doesn't come through us, so
   // museum load stops scaling with our traffic. Tier-dependent per
   // SHEDDABLE_TO_ORIGIN above; lightbox falls back to the cached
-  // display blob (warm for ~71% of items) before failing honestly.
+  // display blob (cached at ingest) before failing honestly.
   async function shedToVisitor(reason: string) {
     res.setHeader("X-Tranquilo-Shed", reason);
 
