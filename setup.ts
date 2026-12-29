@@ -193,7 +193,10 @@ const $api = async () => {
     })
   ;
 
-  const cdn = new CDN("aws", cert, { webAcl: true, router });
+  const cdn = new CDN("aws", cert, { webAcl: true, router, options: {
+    // AWS managed SecurityHeadersPolicy; cloudgear needs the literal.
+    response_headers_policy: "67f7725c-6f97-4210-82d7-5512b31e9d03",
+  } });
   await cdn.url();
 
   return cdn;
@@ -208,6 +211,8 @@ const $cdn = async () => {
     cert,
     { webAcl: true, bucket, options: {
       default_root_object: "",
+      // AWS managed SecurityHeadersPolicy; cloudgear needs the literal.
+      response_headers_policy: "67f7725c-6f97-4210-82d7-5512b31e9d03",
     } }
   );
   await cdn.url();
