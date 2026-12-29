@@ -163,6 +163,17 @@ describe("matchesQuery", () => {
     expect(matchesQuery(santo, "Lisboa")).toBe(false);
   });
 
+  it("matches a garment by its object terms, which its title may lack", () => {
+    // Mirrors search_text (sql/073_items_object_terms.sql).
+    const bonnet = {
+      title: "Wedding bonnet",
+      object_terms: "clothing costume garment fashion bonnet",
+    } as Parameters<typeof matchesQuery>[0];
+    expect(matchesQuery(bonnet, "costume")).toBe(true);
+    expect(matchesQuery(bonnet, "Clothing")).toBe(true);
+    expect(matchesQuery(bonnet, "kimono")).toBe(false);
+  });
+
   it("matches on the four taxonomy facet fields (region_primary/timeframe/media_type/palette)", () => {
     expect(matchesQuery(item, "europe")).toBe(true);
     expect(matchesQuery(item, "19th century")).toBe(true);

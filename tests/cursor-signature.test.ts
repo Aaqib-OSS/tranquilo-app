@@ -47,6 +47,7 @@ describe("shuffle cursor", () => {
       nativeId: "abc",
       start: 0.25,
       wrapped: false,
+      tier: 0,
     });
   });
 

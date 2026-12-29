@@ -144,10 +144,13 @@ paths:
           in: query
           description: >-
             Free-text search (title/artist/medium/tags/bio/date/place of
-            production,
+            production/object type,
             diacritic-folded substring match) when used as a filter, or the
             partial query being autocompleted when combined with
-            `shape=suggest`/`shape=correction`.
+            `shape=suggest`/`shape=correction`. With `shape=manifest`, items
+            whose object type matches the query (for example garments for
+            "costume" or "dress") come first, then every other match; each
+            group is in shuffle order.
           schema: { type: string }
         - name: category
           in: query

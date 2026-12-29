@@ -81,6 +81,8 @@ export interface Item {
   // The source's own free-text place of production ("Brasil, Minas
   // Gerais"), as stored -- searchable, not a facet.
   place_of_origin?: string | null;
+  // Search words for the object type ("clothing costume ... kimono").
+  object_terms?: string | null;
   timeframe: Timeframe | null;
   media_type: MediaType | null;
   palette: Palette | null;

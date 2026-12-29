@@ -211,10 +211,10 @@ beforeAll(async () => {
 describe("the schema a restore depends on", () => {
   it("applies, except for the parts needing extensions PGlite lacks", () => {
     // unaccent and pg_trgm are unavailable in PGlite, so the generated
-    // search_text column and trigram index can't be created.
+    // search_text and object_terms columns and their indexes can't be created.
     const unexpected = schemaFailures.filter(
       (f) =>
-        !/unaccent|pg_trgm|immutable_unaccent|search_text|gin_trgm_ops/i.test(
+        !/unaccent|pg_trgm|immutable_unaccent|search_text|object_terms|gin_trgm_ops/i.test(
           `${f.stmt} ${f.message}`,
         ),
     );
