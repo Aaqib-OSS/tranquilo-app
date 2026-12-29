@@ -87,6 +87,7 @@ export const en = {
   "detail.cast.noDetail": "No verified detail available yet.",
   "detail.fact.didYouKnow": "Did you know?",
   "detail.fact.basic": "Basic Information",
+  "detail.captionBy": "Caption by {name}",
   "detail.palette.find": "Find more art in {bucket}",
   "detail.palette.tooltip":
     "{bucket}: click to see all works with a {bucketLower} palette",
@@ -234,6 +235,7 @@ export const en = {
   "storyline.hint.swipe": "Swipe to begin →",
   "storyline.share": "Copy link to this storyline",
   "storyline.chapterOf": "Chapter {index} of {total}",
+  "storyline.curatedBy": "Curated by {name}",
   "storyline.goToChapter": "Go to chapter {index}",
 
   "setOfWorks.details": "View details",

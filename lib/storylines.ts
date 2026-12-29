@@ -63,6 +63,9 @@ interface StorylineRow {
   intro_caption: string;
   source_note: string | null;
   items: unknown;
+  // Absent until sql/071 runs.
+  curated_by?: string | null;
+  ai_drafted?: boolean | null;
 }
 
 // Fewer live chapters than this and a storyline is hidden everywhere.
@@ -118,6 +121,8 @@ function rowToStoryline(row: LiveStorylineRow): Storyline {
     intro_caption: row.intro_caption,
     source_note: row.source_note || undefined,
     items: chapters,
+    ...(row.curated_by?.trim() ? { curated_by: row.curated_by } : {}),
+    ...(row.ai_drafted === false ? { ai_drafted: false as const } : {}),
   };
 }
 

@@ -66,6 +66,8 @@ const RESTORE_COLUMNS = [
   "tea_voice_status",
   "tea_voice_eligible",
   "tea_voice_claims",
+  "caption_curated_by",
+  "caption_ai_drafted",
   "cast",
   "cast_context",
   "cast_tier",

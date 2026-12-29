@@ -27,6 +27,10 @@ export type Storyline = {
   // connection is already visible in the items' own fields.
   source_note?: string;
   items: StorylineChapter[];
+  // An outside curator's public name, served only when set.
+  curated_by?: string;
+  // Served only when false: the curator wrote the text without AI.
+  ai_drafted?: false;
 };
 
 // The eager half of a storyline, fetched once at feed-init for the two

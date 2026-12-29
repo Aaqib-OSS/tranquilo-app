@@ -903,10 +903,12 @@ export class TranquiloDetailModal extends HTMLElement {
         item.caption_tea || item.caption_basic
           ? `<div class="fact-box">` +
             `<div class="fact-label">${escapeHtml(item.caption_tea ? t("detail.fact.didYouKnow") : t("detail.fact.basic"))}` +
-            `${item.caption_tea ? AI_DISCLOSURE_HTML : ""}</div>` +
-            `<p>${escapeHtml(item.caption_tea || item.caption_basic || "")}</p>${buildTeaSourcesHtml(
-              item,
-            )}</div>`
+            `${item.caption_tea && item.caption_ai_drafted !== false ? AI_DISCLOSURE_HTML : ""}</div>` +
+            `<p>${escapeHtml(item.caption_tea || item.caption_basic || "")}</p>${
+              item.caption_tea && item.caption_curated_by
+                ? `<p class="fact-credit">${escapeHtml(t("detail.captionBy", { name: item.caption_curated_by }))}</p>`
+                : ""
+            }${buildTeaSourcesHtml(item)}</div>`
           : ""
       }${buildPaletteDotsHtml(item)}${buildCastSectionHtml(item)}<div class="rule"></div>` +
       `<div class="d-body">${
@@ -1044,6 +1046,8 @@ export class TranquiloDetailModal extends HTMLElement {
         .fetchItemDetail(item)
         .then((detail) => {
           item.caption_tea = detail.caption_tea;
+          item.caption_curated_by = detail.caption_curated_by;
+          item.caption_ai_drafted = detail.caption_ai_drafted;
           item.tea_voice_sources = detail.tea_voice_sources;
           item.cast = detail.cast;
           item.cast_context = detail.cast_context;

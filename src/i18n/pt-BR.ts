@@ -65,6 +65,7 @@ export const ptBR: Dictionary = {
   "detail.cast.noDetail": "Ainda sem detalhes verificados.",
   "detail.fact.didYouKnow": "Você sabia?",
   "detail.fact.basic": "Informações básicas",
+  "detail.captionBy": "Legenda de {name}",
   "detail.palette.find": "Ver mais obras em {bucket}",
   "detail.palette.tooltip":
     "{bucket}: clique para ver todas as obras com paleta em {bucketLower}",
@@ -201,6 +202,7 @@ export const ptBR: Dictionary = {
   "storyline.hint.swipe": "Deslize para começar →",
   "storyline.share": "Copiar link desta narrativa",
   "storyline.chapterOf": "Capítulo {index} de {total}",
+  "storyline.curatedBy": "Curadoria de {name}",
   "storyline.goToChapter": "Ir para o capítulo {index}",
 
   "setOfWorks.details": "Ver detalhes",

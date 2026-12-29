@@ -215,7 +215,10 @@ const WIDE_PNG = Buffer.from(
 
 export async function stubBackend(
   page: Page,
-  { items = ITEMS }: { items?: any[] } = {},
+  {
+    items = ITEMS,
+    storylines = STORYLINES,
+  }: { items?: any[]; storylines?: typeof STORYLINES } = {},
 ) {
   // The pages carry a hostname guard against analytics; this is a second
   // layer so nothing reaches Cloudflare or PostHog from here even if that
@@ -338,7 +341,7 @@ export async function stubBackend(
     // entirely, reshaped into the real endpoint's two response shapes.
     if (shape === "storylines") {
       return json(
-        STORYLINES.map((s: any) => ({
+        storylines.map((s: any) => ({
           id: s.id,
           cover_item_id: s.cover_item_id,
           items: s.items.map((c: any) => ({ id: c.id, position: c.position })),
@@ -346,7 +349,7 @@ export async function stubBackend(
       );
     }
     if (shape === "storyline") {
-      const found = STORYLINES.find(
+      const found = storylines.find(
         (s: any) => s.id === url.searchParams.get("id"),
       );
       if (!found) {
@@ -415,6 +418,12 @@ export async function stubBackend(
       return json({
         item: {
           caption_tea: found.caption_tea ?? null,
+          ...(found.caption_tea && found.caption_curated_by
+            ? { caption_curated_by: found.caption_curated_by }
+            : {}),
+          ...(found.caption_tea && found.caption_ai_drafted === false
+            ? { caption_ai_drafted: false }
+            : {}),
           tea_voice_sources: found.tea_voice_sources ?? null,
           cast: found.cast ?? null,
           cast_context: found.cast_context ?? null,

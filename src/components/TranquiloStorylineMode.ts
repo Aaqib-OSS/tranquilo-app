@@ -226,10 +226,15 @@ export class TranquiloStorylineMode extends HTMLElement {
           ? `<div class="storyline-intro-stack">${ghosts}<img src="${coverItem.img}" alt=""></div>`
           : ""
       }<h2 class="storyline-intro-title">${escapeHtml(storyline.title)}</h2>` +
+      (storyline.curated_by
+        ? `<p class="storyline-intro-credit">${escapeHtml(t("storyline.curatedBy", { name: storyline.curated_by }))}</p>`
+        : "") +
       // The intro caption is AI-drafted narrative. The badge goes here
       // rather than on every chapter, since twelve badges down a
       // twelve-chapter storyline would be noise.
-      `<p class="storyline-intro-caption">${escapeHtml(storyline.intro_caption)}${AI_DISCLOSURE_HTML}</p>` +
+      `<p class="storyline-intro-caption">${escapeHtml(storyline.intro_caption)}${
+        storyline.ai_drafted === false ? "" : AI_DISCLOSURE_HTML
+      }</p>` +
       // Share sits on the intro page only: a storyline is shared as a
       // whole, and repeating it per chapter would be ambiguous between
       // the story and the artwork on screen.

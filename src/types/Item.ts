@@ -90,6 +90,10 @@ export interface Item {
   // The curated text (this and the five fields below) is absent from page
   // rows; it arrives via ?shape=detail when the detail panel opens.
   caption_tea?: string | null;
+  // An outside curator's public name for caption_tea, served only when set.
+  caption_curated_by?: string;
+  // Served only when false: the curator wrote caption_tea without AI.
+  caption_ai_drafted?: false;
   caption_basic: string | null;
   tea_voice_status: string | null;
   tea_voice_sources?: TeaVoiceSource[] | null;
@@ -125,6 +129,8 @@ export interface Item {
 export type ItemDetail = Pick<
   Item,
   | "caption_tea"
+  | "caption_curated_by"
+  | "caption_ai_drafted"
   | "tea_voice_sources"
   | "cast"
   | "cast_context"

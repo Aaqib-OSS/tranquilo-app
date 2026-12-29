@@ -1041,6 +1041,13 @@ components:
         `locale` like any item row.
       properties:
         caption_tea: { type: string, nullable: true }
+        caption_curated_by:
+          type: string
+          description: 'Public name of the outside curator who wrote `caption_tea`, exactly as they chose it. Present only when the item has a `caption_tea` and a curator is credited. Never translated.'
+        caption_ai_drafted:
+          type: boolean
+          enum: [false]
+          description: 'Present only as `false`, when the curator wrote `caption_tea` without AI. Absent means it was drafted with AI.'
         tea_voice_sources:
           type: array
           nullable: true
@@ -1257,6 +1264,13 @@ components:
         cover_source:
           type: string
           description: Source of the cover item, present where its native id is shared across sources.
+        curated_by:
+          type: string
+          description: 'Public name of the outside curator who made this storyline, exactly as they chose it. Present only when one is credited. Never translated.'
+        ai_drafted:
+          type: boolean
+          enum: [false]
+          description: 'Present only as `false`, when the curator wrote the storyline without AI. Absent means it was drafted with AI.'
         items:
           type: array
           items:

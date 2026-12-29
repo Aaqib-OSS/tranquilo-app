@@ -71,6 +71,7 @@ The intro tagline is pluralized: “Enjoy calm scrolling with {works} public-dom
 | Plot twist section | “The Twist” | `detail.twist` |
 | Cast section | “Meet the Cast”; “Possibly {name}”; “No verified detail available yet.” | `detail.cast.title/possibly/noDetail` |
 | Fact section | “Did you know?”; “Basic Information” | `detail.fact.didYouKnow/basic` |
+| Caption credit | “Caption by {name}” | `detail.captionBy` |
 | Metadata labels | “Artist”; “Created”; “Material”; “Artist origin”; “Object origin”; “Origin”; “Culture”; “Date of photograph”; “Photographer”; “Provenance”; “Tagged”; “License” | `detail.meta.*` keys in `src/i18n/en.ts` |
 | Institution link | “View on {institution}”; “View at {institution}” | `detail.sourceLink.on/at` |
 | Citation flow | “Cite this work”; “Copy”; “Copied”; “Couldn't copy” | `detail.cite.button/copy/copied/failed` |
@@ -93,6 +94,7 @@ The metadata values themselves (artist, dates, material, origin, culture, proven
 | Storyline controls | “Close storyline”; “Previous page”; “Next page” | `storyline.close/prev/next` |
 | First-use hint | “Use the arrows to begin →”; “Swipe to begin →” | `storyline.hint.arrows/swipe` |
 | Storyline sharing / progress | “Copy link to this storyline”; “Chapter {index} of {total}”; “Go to chapter {index}” | `storyline.share/chapterOf/goToChapter` |
+| Storyline credit | “Curated by {name}” | `storyline.curatedBy` |
 | Set-of-works action | “View details” | `setOfWorks.details` |
 
 Chapter titles, storyline narratives, shelf names, shelf descriptions and artwork names are content from `src/data/storylines.ts`, `src/data/shelves.ts`, and catalogue records. They appear to visitors but are data/editorial content rather than reusable static UI chrome; record them separately if the audit is expanded to all content data.

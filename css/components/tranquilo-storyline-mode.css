@@ -140,6 +140,15 @@
   margin:0 0 18px;
   max-width:520px;
 }
+.storyline-intro-credit{
+  font-family:var(--sans);
+  font-size:0.8rem;
+  line-height:1.5;
+  color:var(--ink-soft);
+  max-width:440px;
+  margin:-6px 0 18px;
+  overflow-wrap:anywhere;
+}
 .storyline-intro-caption{
   font-family:var(--sans);
   font-weight:300;

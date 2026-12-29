@@ -271,6 +271,13 @@
   margin:0;
   color:var(--text);
 }
+.detail-modal-inner .fact-box p.fact-credit{
+  font-size:0.8rem;
+  line-height:1.5;
+  margin-top:8px;
+  color:var(--ink-soft);
+  overflow-wrap:anywhere;
+}
 
 .cast-section{
   margin:0 0 26px;

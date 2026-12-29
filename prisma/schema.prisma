@@ -69,6 +69,10 @@ model items {
   tea_voice_eligible Boolean?
   tea_voice_claims   Json?
 
+  // See sql/072_items_caption_curator.sql.
+  caption_curated_by String?
+  caption_ai_drafted Boolean?
+
   human_reviewed_at DateTime? @db.Timestamptz
 
   cast         Json?

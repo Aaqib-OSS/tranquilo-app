@@ -284,12 +284,27 @@ function serializeRow(row: ItemRow) {
   };
 }
 
+// Absent until sql/072 runs, and meaningless without a caption.
+function captionCredit(row: ItemRow) {
+  if (!row.caption_tea) return {};
+  const name = row.caption_curated_by;
+  return {
+    ...(typeof name === "string" && name.trim()
+      ? { caption_curated_by: name }
+      : {}),
+    ...(row.caption_ai_drafted === false
+      ? { caption_ai_drafted: false as const }
+      : {}),
+  };
+}
+
 // The curated text the detail panel shows on open, kept off every page row so
 // it is only reachable one item at a time, under its own visitor budget
 // (?shape=detail).
 function serializeCuratedText(row: ItemRow) {
   return {
     caption_tea: row.caption_tea,
+    ...captionCredit(row),
     // Only grounded claims with a URL, trimmed to what the UI renders.
     tea_voice_sources: teaVoiceSources(row.tea_voice_claims),
     cast: castWithSafeLinks(row.cast),
