@@ -4,10 +4,26 @@ import { cron, env } from "@cloudgear/core";
 import { BlobStore } from "@cloudgear/blob";
 import { Cert, CDN } from "@cloudgear/cdn";
 import { FunctionRouter, VercelResponse } from "@cloudgear/functions";
+import { Policy } from "@cloudgear/iam";
 
 const domain = env`ENV_DOMAIN`;
 const zone = env`ENV_ZONE`;
 const region = env`AWS_REGION`;
+
+// scripts/cloudgear.mts expands the domain after generate.
+const imageObjects = new Policy("aws", {
+  name: "image-objects",
+  document: {
+    Version: "2012-10-17",
+    Statement: [
+      {
+        Effect: "Allow",
+        Action: ["s3:GetObject", "s3:PutObject"],
+        Resource: "arn:aws:s3:::cdn.prod.${ENV_DOMAIN}/*",
+      },
+    ],
+  },
+});
 
 const $web = async () => {
   const dns = new DNS("gandi", `web.${domain}`, { zone });
@@ -16,7 +32,10 @@ const $web = async () => {
   const cdn = new CDN(
     "aws",
     cert,
-    { webAcl: true, bucket }
+    { webAcl: true, bucket, options: {
+      // AWS managed SecurityHeadersPolicy; cloudgear needs the literal.
+      response_headers_policy: "67f7725c-6f97-4210-82d7-5512b31e9d03",
+    } }
   );
   await cdn.url();
 
@@ -42,6 +61,7 @@ const $api = async () => {
     "VERCEL_ENV",
   ]);
   const itemsEnv = secretEnv([
+    "DATABASE_READ_URL",
     "DATABASE_URL",
     "GELATO_KEY",
     "ITEMS_CURSOR_SECRET",
@@ -77,21 +97,22 @@ const $api = async () => {
   ]);
   const imagesEnv = secretEnv([
     "BLOB_READ_WRITE_TOKEN",
+    "DATABASE_READ_URL",
     "DATABASE_URL",
     "IMG_CDN_BASE_URL",
     "ITEMS_CURSOR_SECRET",
     "ORIGIN_SECRET",
-    "S3_ACCESS_KEY_ID",
     "S3_BUCKET",
     "S3_REGION",
-    "S3_SECRET_ACCESS_KEY",
     "SENTRY_DSN",
     "SENTRY_TRACES_SAMPLE_RATE",
     "VERCEL_ENV",
   ]);
   const pagesEnv = secretEnv([
     "CANONICAL_ORIGIN",
+    "DATABASE_READ_URL",
     "DATABASE_URL",
+    "ITEMS_CURSOR_SECRET",
     "ORIGIN_SECRET",
     "SENTRY_DSN",
     "SENTRY_TRACES_SAMPLE_RATE",
@@ -119,6 +140,7 @@ const $api = async () => {
     authenticated: "iam",
     mode: "remote",
     region,
+    functionOptions: { "env.S3_USE_ROLE": "1" },
     optionalEnv: [
       "BLOB_USAGE_SOFT_CAP_BYTES",
       "FIREWALL_BYPASS_TOKEN",
@@ -151,7 +173,7 @@ const $api = async () => {
     .url("GET", "/discover", "./aws/pages.ts", { name: "get-discover", include: ["./dist/index.html"], request: true, response: VercelResponse, env: pagesEnv })
     .url("GET", "/category/{slug}", "./aws/pages.ts", { name: "get-category-slug", include: ["./dist/index.html"], request: true, response: VercelResponse, env: pagesEnv })
     .url("GET", "/shelf/{id}", "./aws/pages.ts", { name: "get-shelf-id", include: ["./dist/index.html"], request: true, response: VercelResponse, env: pagesEnv })
-    .url("GET", "/img/{source}/{id}/{tier}", "./aws/images.ts", { name: "get-img-source-id-tier", include: ["./dist/index.html"], request: true, response: VercelResponse, env: imagesEnv })
+    .url("GET", "/img/{source}/{id}/{tier}", "./aws/images.ts", { name: "get-img-source-id-tier", policies: imageObjects, include: ["./dist/index.html"], request: true, response: VercelResponse, env: imagesEnv })
     .url("GET", "/og/{slug}", "./aws/images.ts", { name: "get-og-slug", include: ["./dist/index.html"], request: true, response: VercelResponse, env: imagesEnv })
     .url("GET", "/pages/volunteer", "./aws/pages.ts", { name: "get-pages-volunteer", include: ["./dist/index.html"], request: true, response: VercelResponse, env: pagesEnv })
     .url("GET", "/pages/volunteer.html", "./aws/pages.ts", { name: "get-pages-volunteer-html", include: ["./dist/index.html"], request: true, response: VercelResponse, env: pagesEnv })
@@ -159,6 +181,7 @@ const $api = async () => {
     .url("GET", "/api/cron", "./api/cron/index.ts", {
       request: true,
       response: VercelResponse,
+      policies: imageObjects,
       env: secretEnv({
         BLOB_READ_WRITE_TOKEN: "BLOB_READ_WRITE_TOKEN",
         CRON_SECRET: "CRON_SECRET",
@@ -170,10 +193,8 @@ const $api = async () => {
         ORIGIN_SECRET: "ORIGIN_SECRET",
         RESEND_API_KEY: "RESEND_API_KEY",
         RESEND_FROM_EMAIL: "RESEND_FROM_EMAIL",
-        S3_ACCESS_KEY_ID: "S3_ACCESS_KEY_ID",
         S3_BUCKET: "S3_BUCKET",
         S3_REGION: "S3_REGION",
-        S3_SECRET_ACCESS_KEY: "S3_SECRET_ACCESS_KEY",
         SENTRY_DSN: "SENTRY_DSN",
         SENTRY_TRACES_SAMPLE_RATE: "SENTRY_TRACES_SAMPLE_RATE",
         SUBMIT_NOTIFY_EMAIL: "SUBMIT_NOTIFY_EMAIL",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   attachApiOrigin,
   envRef,
+  expandPolicyDomain,
   SITE_API_PATTERNS,
 } from "../scripts/attachedOrigins.mts";
 
@@ -97,5 +98,14 @@ describe("SITE_API_PATTERNS", () => {
         key,
       ).toBe(true);
     }
+  });
+});
+
+describe("expandPolicyDomain", () => {
+  it("expands the domain in the image bucket ARN only", () => {
+    const arn = "arn:aws:s3:::cdn.prod.$${ENV_DOMAIN}/*";
+    expect(expandPolicyDomain(`${arn} $\${HOME}`)).toBe(
+      `arn:aws:s3:::cdn.prod.${envRef("ENV_DOMAIN")}/* $\${HOME}`,
+    );
   });
 });

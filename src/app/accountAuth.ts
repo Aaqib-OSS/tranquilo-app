@@ -1,6 +1,6 @@
 // Browser calls to /api/auth. The emailed link opens the site with
-// ?signin=<token>; the page POSTs the token, so a mail scanner that
-// prefetches the link never spends it.
+// ?signin=<token>; the page POSTs the token after a click, so a mail scanner
+// that prefetches the link never spends it.
 
 import { callApi } from "../lib/callApi.ts";
 

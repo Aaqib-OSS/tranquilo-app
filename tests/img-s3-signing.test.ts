@@ -7,6 +7,7 @@
 // included in the signature, and the URL shape.
 import { describe, expect, it } from "vitest";
 import * as s3 from "../lib/img-s3.ts";
+import { configFromEnv } from "../lib/img-store.ts";
 
 const BASE = {
   method: "PUT",
@@ -229,5 +230,41 @@ describe("getObject", () => {
     });
     expect(out.ok).toBe(false);
     expect(out.status).toBe(0);
+  });
+});
+
+describe("role credentials", () => {
+  const role = {
+    S3_USE_ROLE: "1",
+    S3_BUCKET: "bucket",
+    S3_REGION: "us-east-1",
+    IMG_CDN_BASE_URL: "https://cdn.example.com",
+    AWS_ACCESS_KEY_ID: "ASIAEXAMPLE",
+    AWS_SECRET_ACCESS_KEY: "role-secret",
+    AWS_SESSION_TOKEN: "session-token",
+  };
+
+  it("signs and sends the session token", async () => {
+    let sent: Record<string, string> = {};
+    await s3.putObject(configFromEnv(role), "k", "body", "image/webp", {
+      fetch: async (_url, init) => {
+        sent = init.headers as Record<string, string>;
+        return { ok: true, status: 200 };
+      },
+    });
+    expect(sent["x-amz-security-token"]).toBe("session-token");
+    expect(sent.authorization).toContain("ASIAEXAMPLE/");
+    expect(sent.authorization).toContain(";x-amz-security-token,");
+  });
+
+  it("ignores runtime AWS variables without the opt-in", () => {
+    const { S3_USE_ROLE, ...rest } = role;
+    expect(configFromEnv(rest).enabled).toBe(false);
+  });
+
+  it("keeps credentials out of serialised config", () => {
+    const text = JSON.stringify(configFromEnv(role));
+    expect(text).not.toContain("role-secret");
+    expect(text).not.toContain("session-token");
   });
 });

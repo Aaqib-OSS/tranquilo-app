@@ -30,6 +30,8 @@ const auth = TRANQUILO_CONFIG.auth as {
   enabled: boolean;
   invite_only: boolean;
   site_origin: string;
+  request_min_ms: number;
+  resend_cooldown_seconds: number;
 };
 let sentEmails: { to: string[]; text: string; html?: string }[];
 
@@ -37,6 +39,8 @@ beforeEach(async () => {
   db.sql = await makeSql(FILES);
   auth.enabled = true;
   auth.invite_only = false;
+  auth.request_min_ms = 0;
+  auth.resend_cooldown_seconds = 0;
   sentEmails = [];
   vi.stubEnv("RESEND_API_KEY", "re_test");
   vi.stubEnv("ITEMS_CURSOR_SECRET", "test-secret");
@@ -242,6 +246,114 @@ describe("/api/auth", () => {
     expect(reply.statusCode).toBe(502);
   });
 
+  it("sends one email per address within the cooldown", async () => {
+    auth.resend_cooldown_seconds = 60;
+    for (const ip of ["203.0.113.1", "203.0.113.2"]) {
+      const reply = await call(
+        "POST",
+        "request-link",
+        { email: "mel@example.org" },
+        { "x-forwarded-for": ip },
+      );
+      expect(reply.statusCode).toBe(200);
+    }
+    expect(sentEmails).toHaveLength(1);
+  });
+
+  it("counts the address budget per visitor", async () => {
+    const ask = (ip: string) =>
+      call(
+        "POST",
+        "request-link",
+        { email: "mel@example.org" },
+        { "x-forwarded-for": ip },
+      );
+    let status = 200;
+    for (let i = 0; i < 50 && status === 200; i++)
+      status = (await ask("203.0.113.1")).statusCode;
+    expect(status).toBe(429);
+    expect((await ask("203.0.113.2")).statusCode).toBe(200);
+  });
+
+  it("sends one email when requests for an address arrive together", async () => {
+    auth.resend_cooldown_seconds = 60;
+    await Promise.all(
+      Array.from({ length: 4 }, (_, i) =>
+        call(
+          "POST",
+          "request-link",
+          { email: "mel@example.org" },
+          { "x-forwarded-for": `203.0.113.${i + 1}` },
+        ),
+      ),
+    );
+    expect(sentEmails).toHaveLength(1);
+  });
+
+  it("caps emails to one address across visitors", async () => {
+    const { capacity } = TRANQUILO_CONFIG.auth_address_rate_limit;
+    const statuses: number[] = [];
+    for (let i = 0; i <= capacity; i++) {
+      const reply = await call(
+        "POST",
+        "request-link",
+        { email: "mel@example.org" },
+        { "x-forwarded-for": `203.0.113.${i + 1}` },
+      );
+      statuses.push(reply.statusCode);
+    }
+    expect(statuses.at(-1)).toBe(429);
+    expect(sentEmails).toHaveLength(capacity);
+  });
+
+  it("keeps the link when the send times out", async () => {
+    auth.resend_cooldown_seconds = 60;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        sentEmails.push(JSON.parse(String(init.body)));
+        throw new DOMException("timed out", "TimeoutError");
+      }),
+    );
+    const reply = await call("POST", "request-link", {
+      email: "mel@example.org",
+    });
+    expect(reply.statusCode).toBe(502);
+    const verified = await call("POST", "verify", { token: linkToken() });
+    expect(verified.statusCode).toBe(200);
+  });
+
+  it("keeps the link when the email service errors", async () => {
+    const accept = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        await accept(url, init);
+        return new Response("{}", { status: 503 });
+      }),
+    );
+    const reply = await call("POST", "request-link", {
+      email: "mel@example.org",
+    });
+    expect(reply.statusCode).toBe(502);
+    const verified = await call("POST", "verify", { token: linkToken() });
+    expect(verified.statusCode).toBe(200);
+  });
+
+  it("allows a retry at once after a refused send", async () => {
+    auth.resend_cooldown_seconds = 60;
+    const accept = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 422 })),
+    );
+    await call("POST", "request-link", { email: "mel@example.org" });
+    expect(await db.sql.query("SELECT 1 FROM auth_links")).toEqual([]);
+    vi.stubGlobal("fetch", accept);
+    await call("POST", "request-link", { email: "mel@example.org" });
+    expect(sentEmails).toHaveLength(1);
+  });
+
   describe("while invite-only", () => {
     beforeEach(async () => {
       auth.invite_only = true;
@@ -265,6 +377,27 @@ describe("/api/auth", () => {
       expect(uninvited.statusCode).toBe(invited.statusCode);
       expect(uninvited.body).toEqual(invited.body);
       expect(sentEmails.map((m) => m.to)).toEqual([["mel@example.org"]]);
+    });
+
+    it("answers both no sooner than the minimum", async () => {
+      auth.request_min_ms = 150;
+      for (const email of ["mel@example.org", "stranger@example.org"]) {
+        const started = Date.now();
+        await call("POST", "request-link", { email });
+        expect(Date.now() - started).toBeGreaterThanOrEqual(145);
+      }
+    });
+
+    it("answers the same when the email fails to send", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("nope", { status: 422 })),
+      );
+      const reply = await call("POST", "request-link", {
+        email: "mel@example.org",
+      });
+      expect(reply.statusCode).toBe(200);
+      expect(await db.sql.query("SELECT 1 FROM auth_links")).toEqual([]);
     });
 
     it("ends the sessions of an address whose invite is removed", async () => {

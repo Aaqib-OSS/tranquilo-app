@@ -251,3 +251,32 @@ describe("the print_quote shape on /api/items", () => {
     expect(res.statusCode).toBe(400);
   });
 });
+
+describe("quote budget", () => {
+  it("asks for no quote when the budget cannot be read", async () => {
+    const res = mockRes();
+    let quoted = false;
+    await handlePrintQuote(
+      {
+        method: "GET",
+        query: { key: "met:123", product: "poster", country: "US" },
+        headers: {},
+      } as unknown as VercelRequest,
+      res as unknown as VercelResponse,
+      {
+        sql: {
+          query: async () => {
+            throw new Error("down");
+          },
+        },
+        quote: async () => {
+          quoted = true;
+          return GELATO;
+        },
+        apiKey: "key",
+      },
+    );
+    expect(res.statusCode).toBe(503);
+    expect(quoted).toBe(false);
+  });
+});

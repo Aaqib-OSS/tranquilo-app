@@ -22,6 +22,7 @@ interface ImgS3Config {
   cdnBaseUrl: string;
   enabled: boolean;
   secret(): string;
+  sessionToken(): string | undefined;
 }
 
 interface ImgCacheEntry {
@@ -89,8 +90,12 @@ function configFromEnv(env?: Record<string, string | undefined>): ImgS3Config {
   const e = env || process.env;
   const bucket = e.S3_BUCKET || "";
   const region = e.S3_REGION || "";
-  const keyId = e.S3_ACCESS_KEY_ID || "";
-  const secretValue = e.S3_SECRET_ACCESS_KEY || "";
+  // Vercel also sets AWS_* variables, so the role is opt-in.
+  const useRole = e.S3_USE_ROLE === "1";
+  const keyId = (useRole ? e.AWS_ACCESS_KEY_ID : e.S3_ACCESS_KEY_ID) || "";
+  const secretValue =
+    (useRole ? e.AWS_SECRET_ACCESS_KEY : e.S3_SECRET_ACCESS_KEY) || "";
+  const token = useRole ? e.AWS_SESSION_TOKEN : undefined;
   const cdnBaseUrl = String(e.IMG_CDN_BASE_URL || "").replace(/\/+$/, "");
 
   const enabled = !!(bucket && region && keyId && secretValue && cdnBaseUrl);
@@ -106,6 +111,10 @@ function configFromEnv(env?: Record<string, string | undefined>): ImgS3Config {
   Object.defineProperty(config, "secret", {
     enumerable: false,
     value: () => secretValue,
+  });
+  Object.defineProperty(config, "sessionToken", {
+    enumerable: false,
+    value: () => token,
   });
   return config;
 }

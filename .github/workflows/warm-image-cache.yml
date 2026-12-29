@@ -82,6 +82,7 @@ permissions:
 jobs:
   warm-display:
     runs-on: ubuntu-latest
+    environment: image-cache
     if: github.event_name == 'schedule' || inputs.tier == 'display'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,6 +108,7 @@ jobs:
 
   warm-lightbox:
     runs-on: ubuntu-latest
+    environment: image-cache
     # Only on a manual run asking for it -- the scheduled sweep sticks to
     # display, the tier every feed scroll touches. Lightbox opens are far
     # rarer (see lib/img-admission.ts's own threshold comment) and the

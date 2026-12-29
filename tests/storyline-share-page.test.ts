@@ -86,7 +86,7 @@ describe("/s/{id} share page wiring (source-level, see header comment)", () => {
       src.indexOf("export default async function handler("),
     );
     expect(dispatch).toMatch(
-      /const client = getSql\(\);[\s\S]*sendStorylinePage\(client,/,
+      /const reader = getReadSql\(\);[\s\S]*sendStorylinePage\(reader,/,
     );
   });
 });
