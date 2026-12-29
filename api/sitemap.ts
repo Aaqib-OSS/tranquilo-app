@@ -9,6 +9,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { CATEGORY_PAGES } from "../lib/category-pages.ts";
 import { getSql } from "../lib/db.ts";
+import { pageRateLimitOrRespond } from "../lib/items-rate-limit.ts";
 import { getOrigin } from "../lib/request-origin.ts";
 import { reportError } from "../lib/sentry.ts";
 import {
@@ -47,6 +48,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.end("Sitemap isn't configured yet");
     return;
   }
+
+  if (await pageRateLimitOrRespond(client, req, res, "sitemap")) return;
 
   try {
     const [allShelves, storylines] = await Promise.all([

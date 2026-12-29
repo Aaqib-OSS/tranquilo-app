@@ -95,6 +95,7 @@ const $api = async () => {
   const pagesEnv = secretEnv([
     "CANONICAL_ORIGIN",
     "DATABASE_URL",
+    "ITEMS_CURSOR_SECRET",
     "ORIGIN_SECRET",
     "SENTRY_DSN",
     "SENTRY_TRACES_SAMPLE_RATE",

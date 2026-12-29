@@ -18,6 +18,7 @@ import type { Sql } from "../../lib/db.ts";
 import { getSql } from "../../lib/db.ts";
 import { escapeHtml } from "../../lib/html-escape.ts";
 import { institutionName } from "../../lib/institution-names.ts";
+import { pageRateLimitOrRespond } from "../../lib/items-rate-limit.ts";
 import { LIVE_ITEMS_AND } from "../../lib/items-sql.ts";
 import { getOrigin } from "../../lib/request-origin.ts";
 import { safeHttpUrl } from "../../lib/safe-url.ts";
@@ -391,6 +392,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (slug.startsWith(CATEGORY_SLUG_PREFIX))
     return sendCategoryPage(res, origin, slug);
   const client = getSql();
+  if (await pageRateLimitOrRespond(client, req, res, "share")) return;
 
   const storylineId = parseStorylineSlug(slug);
   if (storylineId)

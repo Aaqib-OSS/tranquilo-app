@@ -93,6 +93,19 @@ capacity = 100
 refill_per_sec = 0.1
 enforce = false
 
+[page_visitor_rate_limit]
+# Per-IP budget on share pages that query the database (/v, /s, /shelf), one
+# token per render. Generous enough for a crawler at one page a second.
+capacity = 300
+refill_per_sec = 1
+enforce = true
+
+[sitemap_visitor_rate_limit]
+# Per-IP budget on /sitemap.xml renders, which run many queries each.
+capacity = 30
+refill_per_sec = 0.1
+enforce = true
+
 [quote_visitor_rate_limit]
 # Per-IP budget on /api/items?shape=print_quote, one token per Gelato quote.
 # 20 quotes of burst, then one every 10 seconds: a person comparing products
