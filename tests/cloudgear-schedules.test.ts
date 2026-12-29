@@ -107,7 +107,7 @@ describe("setup.ts routes", () => {
 
   it("serve the API through a CDN without a certificate on the router", () => {
     expect(setup).toContain('authenticated: "iam"');
-    expect(setup).toContain('new CDN("aws", cert, { webAcl: true, router })');
+    expect(setup).toContain('new CDN("aws", cert, { webAcl: true, router,');
     expect(setup).not.toMatch(/new FunctionRouter\("aws", \{[^}]*cert:/);
   });
 
@@ -175,6 +175,15 @@ describe("setup.ts routes", () => {
     expect(holders("BLOB_READ_WRITE_TOKEN")).toEqual(["images"]);
     expect(holders("PATREON_WEBHOOK_SECRET")).toEqual(["patreonWebhook"]);
     expect(holders("RESEND_WEBHOOK_SECRET")).toEqual(["resendWebhook"]);
+  });
+
+  it("set the managed security headers on the API and image CDNs", () => {
+    const api = setup.slice(setup.indexOf("const $api"));
+    expect(
+      api.match(
+        /response_headers_policy: "67f7725c-6f97-4210-82d7-5512b31e9d03"/g,
+      ),
+    ).toHaveLength(2);
   });
 
   it("serve the site without an empty root object", () => {
