@@ -149,14 +149,19 @@ describe("public catalogue reads under the read-only role", () => {
     expect(statements.join()).toContain("source_fetch_state");
   });
 
-  it.each(["user_accounts", "api_keys", "visitor_fetch_state"])(
-    "cannot read %s",
-    async (table) => {
-      const reader = state.reader as { query(q: string): Promise<unknown> };
-      await expect(reader.query(`SELECT * FROM ${table}`)).rejects.toThrow();
-      failures.length = 0;
-    },
-  );
+  it.each([
+    "users",
+    "sessions",
+    "auth_links",
+    "api_keys",
+    "visitor_fetch_state",
+  ])("cannot read %s", async (table) => {
+    const reader = state.reader as { query(q: string): Promise<unknown> };
+    await expect(reader.query(`SELECT * FROM ${table}`)).rejects.toThrow(
+      /permission denied/,
+    );
+    failures.length = 0;
+  });
 
   it("cannot write the catalogue", async () => {
     const reader = state.reader as { query(q: string): Promise<unknown> };
