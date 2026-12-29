@@ -7,7 +7,11 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { attachApiOrigin, SITE_API_PATTERNS } from "./attachedOrigins.mts";
+import {
+  attachApiOrigin,
+  expandPolicyDomain,
+  SITE_API_PATTERNS,
+} from "./attachedOrigins.mts";
 import { headersPolicyConfig, useHeadersPolicy } from "./responseHeaders.mts";
 
 export const REQUIRED_VARS = [
@@ -298,7 +302,9 @@ function main(argv: string[]): number {
       writeFileSync(
         file,
         useHeadersPolicy(
-          attachApiOrigin(readFileSync(file, "utf8"), SITE_API_PATTERNS),
+          expandPolicyDomain(
+            attachApiOrigin(readFileSync(file, "utf8"), SITE_API_PATTERNS),
+          ),
           value(process.env, "RESPONSE_HEADERS_POLICY_ID"),
         ),
       );

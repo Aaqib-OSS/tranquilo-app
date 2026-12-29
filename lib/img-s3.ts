@@ -22,6 +22,7 @@ interface S3Credentials {
   region: string;
   accessKeyId: string;
   secret(): string;
+  sessionToken?(): string | undefined;
 }
 
 interface SignRequestOptions {
@@ -34,6 +35,7 @@ interface SignRequestOptions {
   region: string;
   accessKeyId: string;
   secretAccessKey: string;
+  sessionToken?: string;
 }
 
 interface SignedRequest {
@@ -107,8 +109,9 @@ function signRequest(opts: SignRequestOptions): SignedRequest {
   const canonicalHeaders =
     `${contentType ? `content-type:${contentType}\n` : ""}host:${host}\n` +
     `x-amz-content-sha256:${payloadHash}\n` +
-    `x-amz-date:${amzDate}\n`;
-  const signedHeaders = `${contentType ? "content-type;" : ""}host;x-amz-content-sha256;x-amz-date`;
+    `x-amz-date:${amzDate}\n` +
+    `${opts.sessionToken ? `x-amz-security-token:${opts.sessionToken}\n` : ""}`;
+  const signedHeaders = `${contentType ? "content-type;" : ""}host;x-amz-content-sha256;x-amz-date${opts.sessionToken ? ";x-amz-security-token" : ""}`;
 
   const canonicalRequest = [
     method,
@@ -164,6 +167,7 @@ async function putObject(
   const payloadHash = sha256hex(body);
   const amzDate = amzDateNow(options.now);
 
+  const sessionToken = config.sessionToken?.();
   const signed = signRequest({
     method: "PUT",
     host: host,
@@ -174,6 +178,7 @@ async function putObject(
     region: config.region,
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secret(),
+    sessionToken,
   });
 
   try {
@@ -186,6 +191,7 @@ async function putObject(
           "x-amz-content-sha256": payloadHash,
           "x-amz-date": amzDate,
           authorization: signed.authorization,
+          ...(sessionToken && { "x-amz-security-token": sessionToken }),
         },
         body: body as BodyInit,
       },
@@ -218,6 +224,7 @@ async function getObject(
   const payloadHash = sha256hex(Buffer.alloc(0));
   const amzDate = amzDateNow(options.now);
 
+  const sessionToken = config.sessionToken?.();
   const signed = signRequest({
     method: "GET",
     host: host,
@@ -227,6 +234,7 @@ async function getObject(
     region: config.region,
     accessKeyId: config.accessKeyId,
     secretAccessKey: config.secret(),
+    sessionToken,
   });
 
   try {
@@ -238,6 +246,7 @@ async function getObject(
           "x-amz-content-sha256": payloadHash,
           "x-amz-date": amzDate,
           authorization: signed.authorization,
+          ...(sessionToken && { "x-amz-security-token": sessionToken }),
         },
       },
     );
