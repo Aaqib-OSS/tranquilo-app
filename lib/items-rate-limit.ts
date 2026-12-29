@@ -53,6 +53,10 @@ interface RateLimitResponse {
   json(body: unknown): unknown;
 }
 
+interface PageResponse extends RateLimitResponse {
+  end(body: string): unknown;
+}
+
 interface Verdict {
   allowed: boolean;
   reason: string;
@@ -290,18 +294,36 @@ export async function writeRateLimitOrRespond(
   );
 }
 
+// A person opening a shared link reads the refusal.
+function asTextRefusal(res: PageResponse): RateLimitResponse {
+  return {
+    get statusCode() {
+      return res.statusCode;
+    },
+    set statusCode(code) {
+      res.statusCode = code;
+    },
+    setHeader: (name, value) => res.setHeader(name, value),
+    json: () => {
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.end("Too many requests. Please try again in a moment.");
+    },
+  };
+}
+
 // Per-IP bucket for a rendered page that crawlers read.
 export async function pageRateLimitOrRespond(
   sql: QuerySql | null | undefined,
   req: RequestWithHeaders,
-  res: RateLimitResponse,
+  res: PageResponse,
   route: CrawlRoute,
 ): Promise<boolean> {
   const limits =
     route === "sitemap"
       ? TRANQUILO_CONFIG.sitemap_visitor_rate_limit
       : TRANQUILO_CONFIG.page_visitor_rate_limit;
-  return rateLimitOrRespond(sql, req, res, 1, limits, `page:${route}`);
+  const target = route === "share" ? asTextRefusal(res) : res;
+  return rateLimitOrRespond(sql, req, target, 1, limits, `page:${route}`);
 }
 
 // One Gelato quote costs one token from a bucket of its own.

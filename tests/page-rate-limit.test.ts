@@ -31,6 +31,10 @@ function fakeRes() {
       res.headers[name.toLowerCase()] = value;
     },
     json() {},
+    text: "",
+    end(body: string) {
+      res.text = body;
+    },
   };
   return res;
 }
@@ -58,6 +62,16 @@ describe("page request budget", () => {
     expect(
       await pageRateLimitOrRespond(sql, from("203.0.113.2"), fakeRes(), route),
     ).toBe(false);
+  });
+
+  it("refuses a share page in plain text", async () => {
+    let res = fakeRes();
+    while (
+      !(await pageRateLimitOrRespond(sql, from("203.0.113.9"), res, "share"))
+    )
+      res = fakeRes();
+    expect(res.headers["content-type"]).toBe("text/plain; charset=utf-8");
+    expect(res.text).toContain("Too many requests");
   });
 
   it("serves the page when the budget cannot be read", async () => {
