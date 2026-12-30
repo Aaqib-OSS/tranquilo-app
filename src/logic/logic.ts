@@ -458,6 +458,12 @@ export function matchesQuery(item: Item, rawQuery: string): boolean {
     normalizeForSearch(item.place_of_origin).indexOf(q) !== -1
   )
     return true;
+  // Same field search_text gained in sql/073_items_object_terms.sql.
+  if (
+    item.object_terms &&
+    normalizeForSearch(item.object_terms).indexOf(q) !== -1
+  )
+    return true;
   return false;
 }
 

@@ -21,6 +21,7 @@ const SCHEMA = [
   "005_items_search.sql",
   "006_items_region_alt.sql",
   "008_items_place_of_origin.sql",
+  "014_items_department.sql",
   "017_items_shuffle_key.sql",
   "019_storylines.sql",
   "021_shelves.sql",
@@ -29,6 +30,7 @@ const SCHEMA = [
   "049_translations.sql",
   "056_term_translations.sql",
   "057_item_search_locale.sql",
+  "073_items_object_terms.sql",
 ];
 
 function mockRes() {

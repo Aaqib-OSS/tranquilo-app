@@ -121,6 +121,7 @@ interface BuiltQuery {
   shuffled?: boolean;
   start?: number | null;
   wrapped?: boolean;
+  tier?: ShuffleTier;
 }
 
 // A raw JSON string is handled defensively even though the driver
@@ -426,6 +427,8 @@ const DEFAULT_LIMIT = TRANQUILO_CONFIG.feed.page_size;
 
 const MAX_IDS = TRANQUILO_CONFIG.feed.max_ids_per_lookup;
 
+type ShuffleTier = 0 | 1 | 2;
+
 // ---------------------------------------------------------------------------
 // The shuffle cursor -- a separate codec since it carries a different
 // payload and rides a different index.
@@ -434,7 +437,9 @@ const MAX_IDS = TRANQUILO_CONFIG.feed.max_ids_per_lookup;
 // shuffleKey: the float8 to seek past; -1 is the wrap sentinel (outside
 // random()'s [0,1) range). nativeId: tiebreak, empty only at the wrap
 // sentinel. start: where the session began, so the wrapped phase knows
-// where to stop. wrapped: which phase the session is in.
+// where to stop. wrapped: which phase the session is in. tier: for a
+// ranked search, 1 while paging object-type matches, 2 for the rest;
+// 0 when unranked.
 //
 // The float is carried as String(key), whose shortest round-tripping
 // form satisfies parseFloat(String(x)) === x for every double -- a key
@@ -445,16 +450,19 @@ function encodeShuffleCursor(
   nativeId: string,
   start: number | null | undefined,
   wrapped: boolean | undefined,
+  tier: ShuffleTier = 0,
 ): string {
-  const payload = Buffer.from(
-    [
-      String(shuffleKey),
-      String(nativeId),
-      String(start),
-      wrapped ? "1" : "0",
-    ].join("\u0000"),
-    "utf8",
-  ).toString("base64url");
+  const fields = [
+    String(shuffleKey),
+    String(nativeId),
+    String(start),
+    wrapped ? "1" : "0",
+  ];
+  // Untiered cursors keep the original four-field payload.
+  if (tier) fields.push(String(tier));
+  const payload = Buffer.from(fields.join("\u0000"), "utf8").toString(
+    "base64url",
+  );
   return signCursor(payload, process.env.ITEMS_CURSOR_SECRET);
 }
 
@@ -465,7 +473,9 @@ function decodeShuffleCursor(cursor: string) {
   const parts = Buffer.from(payload, "base64url")
     .toString("utf8")
     .split("\u0000");
-  if (parts.length !== 4) throw bad;
+  if (parts.length !== 4 && parts.length !== 5) throw bad;
+  const tier = parts.length === 5 ? Number(parts[4]) : 0;
+  if (tier !== 1 && tier !== 2 && parts.length === 5) throw bad;
   const key = parseFloat(parts[0]);
   const start = parseFloat(parts[2]);
   if (!Number.isFinite(key) || !Number.isFinite(start)) throw bad;
@@ -478,6 +488,7 @@ function decodeShuffleCursor(cursor: string) {
     nativeId: parts[1],
     start: start,
     wrapped: parts[3] === "1",
+    tier: tier as ShuffleTier,
   };
 }
 
@@ -887,8 +898,10 @@ function buildQuery(
   // century rule from matchesTimeframe(). Checked live by
   // scripts/verify_feed_fixtures.mts.
   const q = queryText(params);
+  let objectMatch: string | null = null;
   if (q) {
     const needle = `immutable_unaccent(lower(${bind(likeText(q))}))`;
+    objectMatch = `object_terms LIKE '%' || ${needle} || '%'`;
     const locale = parseLocaleParam(params.locale);
     const clauses = [
       locale === null || locale === "en"
@@ -956,15 +969,18 @@ function buildQuery(
 
   let start: number | null = null;
   let wrapped = false;
+  let tier: ShuffleTier = 0;
 
   if (shuffled) {
     // Phase 1 runs from the session's start offset to the top of the
     // key space; phase 2 wraps to the bottom and stops at that same
-    // offset, so each live item is seen exactly once.
+    // offset, so each live item is seen exactly once. A ranked search
+    // runs both phases over tier 1, then both over tier 2.
     if (cursor) {
       const s = decodeShuffleCursor(cursor);
       start = s.start;
       wrapped = s.wrapped;
+      tier = objectMatch ? s.tier : 0;
       where.push(
         `(shuffle_key, native_id) > (${bind(s.shuffleKey)}::float8, ${bind(
           s.nativeId,
@@ -972,6 +988,7 @@ function buildQuery(
       );
     } else {
       start = parseStart(scalar(params.start));
+      tier = objectMatch && manifest ? 1 : 0;
       where.push(
         `(shuffle_key, native_id) > (${bind(start)}::float8, ${bind("")})`,
       );
@@ -979,6 +996,8 @@ function buildQuery(
     if (wrapped) {
       where.push(`shuffle_key < ${bind(start)}::float8`);
     }
+    if (tier === 1) where.push(`${objectMatch}`);
+    if (tier === 2) where.push(`(${objectMatch}) IS NOT TRUE`);
   }
 
   if (counting) {
@@ -1002,7 +1021,36 @@ function buildQuery(
     shuffled: shuffled,
     start: start,
     wrapped: wrapped,
+    tier: tier,
   };
+}
+
+// Where a shuffle-paged session goes after `rows`: on from the last row
+// while pages come back full, then to the wrapped phase, then (ranked
+// searches only) to tier 2 from the start offset, then done.
+function nextShuffleCursor(
+  query: BuiltQuery,
+  rows: ItemRow[],
+  limit: number,
+): string | null {
+  const last = rows[rows.length - 1];
+  const tier = query.tier ?? 0;
+  if (rows.length === limit && last) {
+    return encodeShuffleCursor(
+      last.shuffle_key,
+      last.native_id,
+      query.start,
+      query.wrapped,
+      tier,
+    );
+  }
+  if (!query.wrapped) {
+    return encodeShuffleCursor(-1, "", query.start, true, tier);
+  }
+  if (tier === 1) {
+    return encodeShuffleCursor(query.start ?? 0, "", query.start, false, 2);
+  }
+  return null;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -1241,12 +1289,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const query = buildQuery(params, {
+    const context: QueryContext = {
       storylineKeys:
         scalar(params.has_storyline) === "1"
           ? await getVisibleStorylineKeys(reader)
           : undefined,
-    });
+    };
+    const query = buildQuery(params, context);
 
     if (query.empty || query.text === null) {
       res.setHeader("Cache-Control", "public, max-age=60, s-maxage=300");
@@ -1357,19 +1406,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const itemRows = rows as ItemRow[];
 
     if (query.manifest) {
-      const lastRow = itemRows[itemRows.length - 1];
-      let nextCursor: string | null;
-      if (itemRows.length === query.limit && lastRow) {
-        nextCursor = encodeShuffleCursor(
-          lastRow.shuffle_key,
-          lastRow.native_id,
-          query.start,
-          query.wrapped,
+      const limit = query.limit ?? itemRows.length;
+      let nextCursor = nextShuffleCursor(query, itemRows, limit);
+      // A ranked search fills its page across phases and tiers, so a
+      // search with no tier-1 match still gets a first page.
+      while (query.tier && nextCursor && itemRows.length < limit) {
+        const remaining = limit - itemRows.length;
+        const more = buildQuery(
+          { ...params, cursor: nextCursor, limit: String(remaining) },
+          context,
         );
-      } else if (!query.wrapped) {
-        nextCursor = encodeShuffleCursor(-1, "", query.start, true);
-      } else {
-        nextCursor = null;
+        const moreRows = (await reader.query(
+          more.text as string,
+          more.params,
+        )) as ItemRow[];
+        itemRows.push(...moreRows);
+        nextCursor = nextShuffleCursor(more, moreRows, remaining);
       }
       const items = itemRows.map(serializeManifestRow);
       if (locale) await translateItems(reader, itemRows, items, locale);
