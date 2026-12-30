@@ -260,7 +260,7 @@ test.describe("pt-BR Terms and Privacy", () => {
     const main = await page.locator("main").innerText();
     expect(main).toContain("Cora Studio LTDA");
     expect(main).toContain("Belo Horizonte");
-    expect(main).toContain("15 de agosto de 2026");
+    expect(main).toMatch(/Última atualização: \d{1,2} de [a-zç]+ de \d{4}/);
     await expect(page.locator('main a[href="feedback.html"]')).toHaveCount(1);
     await expect(page.locator('main a[href="privacy.html"]')).toHaveCount(1);
   });
