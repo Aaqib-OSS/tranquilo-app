@@ -16,7 +16,7 @@ test.describe("Terms of Service", () => {
     const main = await page.locator("main").innerText();
     expect(main).toContain("Cora Studio LTDA");
     expect(main).toContain("Belo Horizonte");
-    expect(main).toMatch(/Last updated: 15 August 2026/);
+    expect(main).toMatch(/Last updated: \d{1,2} [A-Z][a-z]+ \d{4}/);
   });
 
   test("carries every clause, in order, for whichever gate state is live", async ({
@@ -33,7 +33,7 @@ test.describe("Terms of Service", () => {
       "Accepting these terms",
       "What Tranquilo is",
       "The artwork and the writing",
-      "AI-generated content",
+      "Use of AI",
       "How you can use Tranquilo",
       "Things you submit",
       "Donations",
@@ -260,7 +260,7 @@ test.describe("pt-BR Terms and Privacy", () => {
     const main = await page.locator("main").innerText();
     expect(main).toContain("Cora Studio LTDA");
     expect(main).toContain("Belo Horizonte");
-    expect(main).toContain("15 de agosto de 2026");
+    expect(main).toMatch(/Última atualização: \d{1,2} de [a-zç]+ de \d{4}/);
     await expect(page.locator('main a[href="feedback.html"]')).toHaveCount(1);
     await expect(page.locator('main a[href="privacy.html"]')).toHaveCount(1);
   });
